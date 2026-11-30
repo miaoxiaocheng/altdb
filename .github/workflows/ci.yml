@@ -92,25 +92,18 @@ jobs:
           distribution: temurin
           java-version: 17
       - name: Set up Android SDK + NDK
-        # Install the SDK command-line tools directly (the third-party
-        # android-actions/setup-android action has stopped being maintained and
-        # failed on this runner). Then use its sdkmanager to install the NDK
-        # version verified in docs/BUILD.md and export the env vars cargo-ndk
-        # and CMake expect.
-        env:
-          CMDLINE_TOOLS_VERSION: "11076708"
+        # The ubuntu-latest runner ships a full Android SDK under ANDROID_HOME.
+        # Use its sdkmanager (no third-party action, no manual download) to add
+        # the NDK version verified in docs/BUILD.md, then export the env vars
+        # cargo-ndk and CMake expect.
         run: |
           set -euxo pipefail
-          SDK_ROOT="${ANDROID_HOME:-$HOME/android-sdk}"
-          mkdir -p "$SDK_ROOT/cmdline-tools"
-          curl -fsSL -o /tmp/tools.zip \
-            "https://dl.google.com/android/repository/commandlinetools-linux-${CMDLINE_TOOLS_VERSION}_latest.zip"
-          unzip -q /tmp/tools.zip -d "$SDK_ROOT/cmdline-tools"
-          mv "$SDK_ROOT/cmdline-tools/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
-          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/29.0.14206865" >> "$GITHUB_ENV"
-          yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null
-          "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865"
+          echo "ANDROID_HOME=${ANDROID_HOME}"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
+          ls -d "$ANDROID_HOME"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --version
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865"
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --version 4.1.2 --locked
       - name: Install pnpm
