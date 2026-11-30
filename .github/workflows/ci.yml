@@ -145,16 +145,30 @@ jobs:
       - name: Build module ZIP
         # Re-emit the tail of the build output via ::error:: so a failure is
         # readable through the annotations API (the log endpoint truncates).
+        # A long tail of "Compiling <crate>" lines masks the real error, so grab
+        # the lines that actually matter first (panics, rustc/cargo errors) and
+        # only fall back to the raw tail when none of those appear.
         run: |
           set +e
           python3 scripts/build.py build > build.log 2>&1
           code=$?
           if [ $code -ne 0 ]; then
-            tail -40 build.log | while IFS= read -r l; do
+            grep -nE "panicked at|error:|error[[]|fatal|CalledProcessError|Traceback|Error:|failed to" build.log | tail -40 | while IFS= read -r l; do
               [ -n "$l" ] && echo "::error title=build.py exit $code::$l"
+            done
+            echo "----- raw tail (40 lines) -----"
+            tail -40 build.log | while IFS= read -r l; do
+              [ -n "$l" ] && echo "::error title=build.py raw tail::$l"
             done
           fi
           exit $code
+      - name: Upload build log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: altdb-build-log
+          path: build.log
+          if-no-files-found: warn
       - name: Upload module ZIP
         uses: actions/upload-artifact@v4
         with:
