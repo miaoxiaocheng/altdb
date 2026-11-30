@@ -299,8 +299,20 @@ fn write_response(
     };
     // Loopback-only server: the content is not a secret from the device's own
     // apps, and the WebView hosting this page has no origin we can predict.
+    // Loopback-only server. The page may be hosted by a root manager under
+    // file:// or a custom scheme, in which case every /api call is
+    // cross-origin, so the allow-origin header cannot be narrowed.
     let head = format!(
-        "HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type\r\nAccess-Control-Allow-Private-Network: true\r\n\r\n",
+        "HTTP/1.1 {status} {reason}\r\n\
+         Content-Type: {content_type}\r\n\
+         Content-Length: {}\r\n\
+         Connection: close\r\n\
+         Cache-Control: no-store\r\n\
+         Access-Control-Allow-Origin: *\r\n\
+         Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n\
+         Access-Control-Allow-Headers: Content-Type\r\n\
+         Access-Control-Allow-Private-Network: true\r\n\
+         \r\n",
         body.len()
     );
     stream.write_all(head.as_bytes())?;
