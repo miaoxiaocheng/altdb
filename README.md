@@ -44,7 +44,7 @@ On later connections, use `adb connect` directly. Paired computers may also reco
 The ADB network process runs as UID 2000 (`shell`) in its own SELinux domain `altdb_net`. It cannot execute `su`, change its identity, or gain root capabilities.
 
 - **KernelSU** enforces this with the `KSU_IOCTL_DISABLE_ESCAPE_TO_ROOT` kernel flag set on the network process.
-- **Magisk / APatch** enforce it with `neverallow` rules in `module/sepolicy.rule`, which each manager's policy compiler loads and enforces at boot.
+- **Magisk / APatch** rely on SELinux default-deny: `module/sepolicy.rule` grants the `altdb_net` worker only the socket operations it needs, so it cannot change identity, exec another image, or gain capabilities.
 
 Shell services follow your root manager's authorization for `su` access.
 

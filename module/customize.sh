@@ -16,8 +16,8 @@ ui_print "- Root provider: $ROOT_KIND"
 [ "$(getprop ro.product.cpu.abi)" = arm64-v8a ] || abort "ARM64 is required"
 [ "$(getprop ro.build.version.sdk)" -ge 30 ] || abort "Android 11+ is required"
 # KernelSU's privilege barrier depends on manager/UAPI features introduced in
-# 3.2.5. Magisk and APatch rely on SELinux neverallow rules instead, which all
-# supported versions load, so no version gate applies to them.
+# 3.2.5. Magisk and APatch use SELinux default-deny instead, which is not a
+# versioned manager feature, so no version gate applies to them.
 if [ "$ROOT_KIND" = "KernelSU" ]; then
   case "$KSU_VER_CODE" in
     ''|*[!0-9]*) abort "Cannot determine KernelSU Manager version" ;;

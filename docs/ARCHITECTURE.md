@@ -21,7 +21,7 @@ root 管理进程创建监听套接字，检查接口、原生调试、配置、
 
 网络进程先设置禁止提权，清空 capabilities / bounding set、降到 UID/GID 2000，再进入 `altdb_net` 域并设置 Linux no_new_privs。网络进程只有必要的已打开 socket 使用权限，不进入 shell / root 域，不读取持久化目录。TLS 私钥通过 root 私有 IPC 进入网络进程，磁盘副本仅 root 可读。
 
-禁止提权的隔离手段按提供商分派：KernelSU 在独立进程实际调用 `KSU_IOCTL_DISABLE_ESCAPE_TO_ROOT`，由内核在调用线程组上设置不可逃逸的 no_new_privs 标志；Magisk / APatch 没有等价 ioctl，改用内核 MAC 层，模块 `sepolicy.rule` 中的 `neverallow` 规则使 `altdb_net` 无法转换到任何可提权域、执行新程序映像或获得提权 capability，运行时校验 SELinux 处于 enforcing 模式，否则拒绝启动网络进程。
+禁止提权的隔离手段按提供商分派：KernelSU 在独立进程实际调用 `KSU_IOCTL_DISABLE_ESCAPE_TO_ROOT`，由内核在调用线程组上设置不可逃逸的 no_new_privs 标志；Magisk / APatch 没有等价 ioctl，改用 SELinux 默认拒绝语义——模块 `sepolicy.rule` 只授予 `altdb_net` 完成 DNS/TCP 所需的 socket 权限，不授予任何域转换、执行或提权 capability，未授权的操作由内核直接拒绝。这些规则无法保证被加载（Magisk 的运行时解析器只支持 allow/deny 等子集，且 `magisk` 域本身是 permissive），因此进入 `altdb_net` 失败时只记录警告并保留降权后的 UID 2000 身份继续运行，不拒绝启动网络进程。
 
 普通服务采用 AOSP shell 基础附加组；在离开 root 域前完成 UID/GID 和 capabilities 降权，再进入 shell 域。shell 能否通过 `su` 提权由当前 root 提供商的 shell 授权决定。root 模式只改变服务身份，网络进程始终保持禁止提权。
 
@@ -45,7 +45,7 @@ root 服务本身具有设备 root 权限，能修改系统与模块；不把允
 - 连接从 CNXN / STLS 升级至 TLS 1.3，客户端必须出示证书并证明持有私钥。TCP 核对授权表中的 SHA256(SPKI)，vsock 使用内核提供的宿主 CID 授权。没有旧式 AUTH/明文回退；关闭 session cache / tickets。
 - TLS 握手未完成的连接十秒后被网络主循环关闭；单次配对尝试二十秒，整体窗口五分钟。
 
-TCP 授权撤销同时删除磁盘记录、结束 root 管理的该主机会_session，并通知网络进程关闭连接。网络侧在认证请求发出前登记主机身份，避免授权更新与认证回执之间的竞态；root 侧每次启动服务再次核对连接授权。
+TCP 授权撤销同时删除磁盘记录、结束 root 管理的该主机会话，并通知网络进程关闭连接。网络侧在认证请求发出前登记主机身份，避免授权更新与认证回执之间的竞态；root 侧每次启动服务再次核对连接授权。
 
 ## 限额与背压
 

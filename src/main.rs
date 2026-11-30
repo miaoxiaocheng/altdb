@@ -63,7 +63,7 @@ fn run() -> Result<()> {
         }
         "doctor" => {
             // The su-isolation self-test is KSU-specific (kernel flag + su probe);
-            // other providers rely on SELinux neverallow and have no shell-su path.
+            // other providers use SELinux default-deny and have no shell-su path.
             if args.get(1).map(String::as_str) == Some("--verify-su-isolation") {
                 ensure!(args.len() == 2, "unexpected doctor options");
                 root::init(root::detect()?);
