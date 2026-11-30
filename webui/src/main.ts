@@ -319,7 +319,13 @@ async function refresh() {
     unavailable = true;
     if (current) render(current);
     else get('state').textContent = t('unavailable');
-    failure(error);
+    // A bare TypeError means the request never reached the server. Say so
+    // explicitly: "Failed to fetch" reads like a service fault, and the actual
+    // cause is usually the module's WebUI server not running on 127.0.0.1.
+    // `location.host` is empty under file:// and the manager's custom scheme.
+    if (error instanceof TypeError) {
+      notice('unreachable', true, location.host || '127.0.0.1:8927');
+    } else failure(error);
   } finally {
     polling = false;
   }

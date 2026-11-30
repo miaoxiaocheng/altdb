@@ -57,6 +57,8 @@ const english = {
   encoding_failed: 'Could not encode the request.',
   no_service:
     'The service is not running. Check that the module is enabled, then run altdb doctor.',
+  unreachable:
+    'Cannot reach the module WebUI server at {detail}. Check that the module is enabled and that /data/adb/altdb/webui.log exists.',
   invalid_reply: 'The service returned an invalid response.',
   failed: 'Operation failed',
   error_detail: 'Operation failed: {detail}',
@@ -130,6 +132,8 @@ export const messages = {
     unavailable: '服务不可用',
     encoding_failed: '请求编码失败。',
     no_service: '服务未运行。请检查模块是否启用，并运行 altdb doctor。',
+    unreachable:
+      '无法连接模块 WebUI 服务（{detail}）。请确认模块已启用，并检查 /data/adb/altdb/webui.log 是否存在。',
     invalid_reply: '服务返回了无效响应。',
     failed: '操作失败',
     error_detail: '操作失败：{detail}',

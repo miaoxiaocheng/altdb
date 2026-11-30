@@ -36,12 +36,56 @@ function encodeBase64Url(request: object): string {
     .replace(/=+$/, '');
 }
 
+/**
+ * Base URL of the module's own HTTP server.
+ *
+ * When the page is served by that server (a browser on the device, or
+ * `adb forward`), a relative path is correct. A root manager can also host the
+ * page itself — Magisk shows `webroot/index.html` in its own WebView, whose
+ * origin is file:// or a custom scheme — and there a relative `/api/request`
+ * resolves to the WebView's origin and fails before it ever reaches us. Probe
+ * once for the server and cache the result.
+ */
+let apiBase: string | undefined;
+
+async function resolveApiBase(): Promise<string> {
+  if (apiBase !== undefined) return apiBase;
+  const candidates = [location.origin, 'http://127.0.0.1:8927'];
+  for (const base of candidates) {
+    if (!base || base === 'null' || base.startsWith('file:')) continue;
+    try {
+      const probe = await fetch(`${base}/api/health`, { cache: 'no-store' });
+      if (probe.ok) {
+        apiBase = base;
+        return base;
+      }
+    } catch {
+      /* Try the next candidate. */
+    }
+  }
+  // Nothing answered: keep the relative path so the error names the page's own
+  // origin rather than an address that was never reachable.
+  apiBase = '';
+  return '';
+}
+
 async function httpRpc<T>(request: object): Promise<{ ok: boolean; data?: T; error?: string }> {
-  const response = await fetch('/api/request', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(request),
-  });
+  // Abort rather than hang forever: a stalled socket otherwise leaves the
+  // poll loop waiting and the page frozen on its first render.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  const base = await resolveApiBase();
+  let response: Response;
+  try {
+    response = await fetch(`${base}/api/request`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(request),
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
   if (!response.ok) throw new Error(`http_${response.status}`);
   const reply = (await response.json()) as { ok: boolean; data?: T; error?: string };
   if (!reply || typeof reply.ok !== 'boolean') throw new Error('invalid_reply');

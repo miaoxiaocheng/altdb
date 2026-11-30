@@ -39,9 +39,9 @@ if [ "$KSU_HAS_HOT_INSTALL" = true ]; then
   ui_print "- Requesting hot installation; altdb will restart after installation"
 fi
 ui_print "- Defaults: TCP; random port; adb root disabled"
-if [ "$ROOT_KIND" = "Magisk" ]; then
-  ui_print "- Open the WebUI at http://127.0.0.1:8927 on the device"
-else
+if [ "$ROOT_KIND" = "KernelSU" ]; then
   ui_print "- Open the module WebUI to pair a computer"
+else
+  ui_print "- WebUI: http://127.0.0.1:8927 (port may shift; see /data/adb/altdb/webui.log)"
 fi
 # Each manager assigns the WebUI directory's permissions and context.

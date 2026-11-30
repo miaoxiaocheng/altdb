@@ -1,10 +1,14 @@
 #!/system/bin/sh
 MODDIR=${0%/*}
 
-# Detect root provider and start the WebUI server for Magisk/APatch.
-if [ "$KSU" = true ]; then
+# Detect the root provider. The manager-provided variables are only present
+# when the boot script is launched by that manager, so the filesystem is the
+# reliable signal: every provider installs its own directory, and Magisk's
+# /data/adb/magisk is also present on the other two because they reuse parts
+# of its tooling. Test KernelSU and APatch first for that reason.
+if [ "$KSU" = true ] || [ -d /data/adb/ksu ]; then
   ROOT_KIND="KernelSU"
-elif [ "$APATCH" = true ] || [ -x /data/adb/apd ]; then
+elif [ "$APATCH" = true ] || [ -x /data/adb/apd ] || [ -d /data/adb/ap ]; then
   ROOT_KIND="APatch"
 elif [ -n "$MAGISK_VER_CODE" ] || [ -d /data/adb/magisk ]; then
   ROOT_KIND="Magisk"
@@ -34,14 +38,17 @@ rm -f "$STATE/service.stop" || exit 1
 # that the control socket is unreachable.
 WEBUI_PID=
 start_webui() {
-  "$MODDIR/bin/altdb" webui "$MODDIR/webroot" </dev/null \
+  # 9>&- so the WebUI does not inherit the watchdog's flock and keep the
+  # service lock held after the watchdog exits.
+  "$MODDIR/bin/altdb" webui "$MODDIR/webroot" 9>&- </dev/null \
     >>"$STATE/webui.log" 2>&1 &
   WEBUI_PID=$!
   echo "$WEBUI_PID" >"$STATE/webui.pid" 2>/dev/null
 }
-if [ "$ROOT_KIND" = "Magisk" ] || [ "$ROOT_KIND" = "APatch" ]; then
-  start_webui
-fi
+# Always start the server. KernelSU normally hosts the WebUI in its manager
+# WebView, but an extra loopback port costs nothing, while skipping it when
+# detection returns nothing leaves the page with no backend at all.
+start_webui
 
 PID=
 stopping() {
@@ -60,10 +67,11 @@ check_stop() {
 DELAY=1
 while [ ! -f "$MODDIR/disable" ] && [ ! -f "$MODDIR/remove" ]; do
   check_stop
-  # The WebUI is the only way to reach the service on Magisk and APatch, so
-  # bring it back if it ever exits instead of leaving the user with a dead
-  # page until the next reboot.
-  if [ -n "$WEBUI_PID" ] && ! kill -0 "$WEBUI_PID" 2>/dev/null; then
+  # On Magisk and APatch the WebUI is the only way to reach the service, so
+  # bring it back if it ever exits instead of leaving the user with a dead page
+  # until the next reboot. A provider that was not detected leaves WEBUI_PID
+  # empty; start it here rather than staying dead for the whole boot.
+  if [ -z "$WEBUI_PID" ] || ! kill -0 "$WEBUI_PID" 2>/dev/null; then
     echo "$(date) webui exited; restarting" >>"$STATE/webui.log" 2>/dev/null
     start_webui
   fi
