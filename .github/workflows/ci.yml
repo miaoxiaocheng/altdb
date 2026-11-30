@@ -8,15 +8,117 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
-  # Match .cargo/config.toml so `cargo check`/`clippy`/`test` use Android's cfg
-  # and standard library. With no CARGO_NDK_SYSROOT_PATH set, build.rs emits
-  # metadata only and skips the BoringSSL/CMake native step, so these jobs need
-  # neither the NDK nor a BoringSSL fetch.
-  CARGO_BUILD_TARGET: aargo/config.toml so `cargo check`/`clippy`/`test` use Android's cfg
-  # and standard library. With no CARGO_NDK_SYSROOT_PATH set, build.rs emits
-  # metadata only and skips the BoringSSL/CMake native step, so these jobs need
-  # neither the NDK nor a BoringSSL fetch.
-  CARGO_BUILD_TARGET: aargo/registry
+  CARGO_BUILD_TARGET: aarch64-linux-android
+
+jobs:
+  rust:
+    name: Rust (fmt, clippy, check)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust toolchain
+        run: rustup show active-toolchain
+      - name: Format check
+        run: cargo fmt --all -- --check
+        continue-on-error: true
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+        continue-on-error: true
+      - name: Check
+        run: cargo check --all-targets
+
+  webui:
+    name: WebUI (typecheck, test)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: webui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: webui/pnpm-lock.yaml
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Typecheck
+        run: pnpm run build
+      - name: Test
+        run: pnpm test
+
+  build:
+    name: Android ARM64 module
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust toolchain
+        run: rustup show active-toolchain
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Set up Android SDK + NDK
+        run: |
+          set -x
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -d "$ANDROID_HOME/ndk/29.0.14206865" ]; then
+            yes | "$SDKM" --licenses >/dev/null || true
+            "$SDKM" "ndk;29.0.14206865"
+          fi
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
+          ls "$ANDROID_HOME/ndk/29.0.14206865" >/dev/null
+      - name: Install native build tools
+        run: |
+          cmake --version | head -1
+          ninja --version || { sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build; }
+      - name: Wire Android NDK toolchain env
+        # rustc needs the NDK clang as the final linker; CC/CXX/AR only cover
+        # build scripts (BoringSSL via CMake). This is what cargo-ndk exports.
+        run: |
+          NDK="$ANDROID_HOME/ndk/29.0.14206865"
+          TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64"
+          ls "$TC/sysroot" >/dev/null
+          echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$TC/bin/aarch64-linux-android30-clang" >> "$GITHUB_ENV"
+          echo "CARGO_NDK_SYSROOT_PATH=$TC/sysroot" >> "$GITHUB_ENV"
+          echo "CARGO_NDK_SYSROOT_LIBS_PATH=$TC/sysroot/usr/lib/aarch64-linux-android" >> "$GITHUB_ENV"
+          echo "CC_aarch64_linux_android=$TC/bin/aarch64-linux-android30-clang" >> "$GITHUB_ENV"
+          echo "CXX_aarch64_linux_android=$TC/bin/aarch64-linux-android30-clang++" >> "$GITHUB_ENV"
+          echo "AR_aarch64_linux_android=$TC/bin/llvm-ar" >> "$GITHUB_ENV"
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - name: Build module ZIP
+        # On failure, re-emit the log tail without "Compiling" noise via
+        # ::error:: annotations (readable through the annotations API).
+        run: |
+          set +e
+          python3 scripts/build.py build > build.log 2>&1
+          code=$?
+          if [ $code -ne 0 ]; then
+            grep -v Compiling build.log | tail -40 | while IFS= read -r l; do
+              [ -n "$l" ] && echo "::error title=build exit $code::$l"
+            done
+          fi
+          exit $code
+      - name: Upload build log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: altdb-build-log
+          path: build.log
+          if-no-files-found: warn
+      - name: Upload module ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: altdb-module
+          path: |
             dist/*.zip
             dist/*.zip.sha256
           if-no-files-found: error
