@@ -16,7 +16,7 @@ env:
 
 jobs:
   rust:
-    name: Rust (fmt, clippy, test)
+    name: Rust (fmt, clippy, check)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -38,8 +38,13 @@ jobs:
       - name: Clippy
         run: cargo clippy --all-targets -- -D warnings
         continue-on-error: true
-      - name: Test
-        run: cargo test
+      # The target is aarch64-linux-android, so test binaries cannot be executed
+      # on the x86_64 runner. `cargo check --all-targets` is the correct Android
+      # verification: it type-checks every crate and target including tests.
+      # Pipe through tail so the trailing error (where rust reports the failure)
+      # survives log truncation and is directly readable in the job summary.
+      - name: Check
+        run: set -o pipefail; cargo check --all-targets 2>&1 | tail -80
 
   webui:
     name: WebUI (typecheck, test)
