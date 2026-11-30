@@ -6,8 +6,9 @@ fn run(cmd: &mut Command) {
 }
 
 fn main() {
-    // `cargo check`/`clippy` may build this script for the host before the target
-    // cfg vars are all set, so fall back to the host triple instead of panicking.
+    // `cargo check`/`clippy`/`test` with `.cargo/config.toml`'s `[build].target`
+    // may not export the HOST `TARGET` env var in every cargo invocation, so fall
+    // back to the target cfg instead of panicking before the build script starts.
     let target = env::var("TARGET").ok().unwrap_or_else(|| {
         let os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
         let arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
@@ -65,7 +66,7 @@ fn main() {
         ])
         .arg(format!(
             "-DBORINGSSL_SOURCE_DIR={}",
-            source.display().to_string().replace('\\\\', "/")
+            source.display().to_string().replace('\\', "/")
         ));
     if target_os == "android" {
         let sysroot = PathBuf::from(
@@ -83,7 +84,7 @@ fn main() {
         configure
             .arg(format!(
                 "-DCMAKE_ANDROID_NDK={}",
-                ndk.display().to_string().replace('\\\\', "/")
+                ndk.display().to_string().replace('\\', "/")
             ))
             .args([
                 "-DCMAKE_SYSTEM_NAME=Android",
