@@ -40,11 +40,20 @@ jobs:
         continue-on-error: true
       # The target is aarch64-linux-android, so test binaries cannot be executed
       # on the x86_64 runner. `cargo check --all-targets` is the correct Android
-      # verification: it type-checks every crate and target including tests.
-      # Pipe through tail so the trailing error (where rust reports the failure)
-      # survives log truncation and is directly readable in the job summary.
+      # verification. On failure, re-emit each output line via ::error:: so the
+      # real rustc/cargo message becomes a check annotation (readable through the
+      # annotations API) instead of being lost to log truncation.
       - name: Check
-        run: set -o pipefail; cargo check --all-targets 2>&1 | tail -80
+        run: |
+          set +e
+          cargo check --all-targets > check.log 2>&1
+          code=$?
+          if [ $code -ne 0 ]; then
+            tail -40 check.log | while IFS= read -r l; do
+              [ -n "$l" ] && echo "::error title=cargo check exit $code::$l"
+            done
+          fi
+          exit $code
 
   webui:
     name: WebUI (typecheck, test)
