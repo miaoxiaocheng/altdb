@@ -116,16 +116,25 @@ jobs:
           fi
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
           ls "$ANDROID_HOME/ndk/29.0.14206865" >/dev/null
-      - name: Install cargo-ndk
-        # Re-emit cargo-ndk install output via ::error:: on failure. Prefer
-        # cargo-binstall when available so we don't spend minutes compiling.
+      - name: Install cargo-ndk (prebuilt)
+        # cargo install cargo-ndk compiles cargo-ndk + its deps and dies with
+        # exit 101 (OOM) on the runner. cargo-binstall fetches a prebuilt
+        # binary instead, so no compilation and no OOM.
         run: |
           set +e
-          cargo install cargo-ndk --version 4.1.2 --locked > cndk.log 2>&1
+          curl -fsSL https://raw.githubusercontent.com/cargo-bins/cargo-binstall/main/install-from-binstall-release.sh | bash > binstall.log 2>&1
+          code=$?
+          if [ $code -ne 0 ]; then
+            tail -40 binstall.log | while IFS= read -r l; do
+              [ -n "$l" ] && echo "::error title=binstall bootstrap exit $code::$l"
+            done
+            exit $code
+          fi
+          cargo binstall -y cargo-ndk@4.1.2 > cndk.log 2>&1
           code=$?
           if [ $code -ne 0 ]; then
             tail -40 cndk.log | while IFS= read -r l; do
-              [ -n "$l" ] && echo "::error title=cargo-ndk exit $code::$l"
+              [ -n "$l" ] && echo "::error title=cargo binstall cargo-ndk exit $code::$l"
             done
           fi
           exit $code
