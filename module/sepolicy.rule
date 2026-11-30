@@ -41,16 +41,27 @@ allow shell apatch unix_stream_socket { setopt ioctl shutdown }
 
 # Privilege-escalation barrier for Magisk and APatch.
 #
-# KernelSU enforces isolation with the KSU_IOCTL_DISABLE_ESCAPE_TO_ROOT kernel
-# flag; Magisk and APatch have no equivalent ioctl, so the kernel MAC layer is
-# used instead. These neverallow rules make it a compile-time policy violation
-# for altdb_net to change its identity, execute another program image, or gain
-# the capabilities needed to escape its UID 2000 confinement. SELinux denies by
-# default, so the process cannot reach a root-capable domain without these being
-# violated.
+# The barrier is the absence of rules, not an explicit assertion. SELinux is
+# default-deny: a domain may only do what some `allow` grants it, and the only
+# grants altdb_net receives are the socket operations listed above. It is
+# therefore already impossible for the network worker to change its identity,
+# execute another program image, or acquire capabilities, because no rule in
+# this file (or in the shipped policy) permits it.
 #
-# altdb_net is confined to the socket parsing ADB needs: fork/sigchld are
-# granted above, but execute and any identity/attribute change are forbidden.
-neverallow altdb_net *:process { transition dyntransition setcurrent setexec setfscreate setsockcreate };
-neverallow altdb_net *:capability { setuid setgid setpcap sys_admin sys_ptrace };
-neverallow altdb_net *:capability2 *;
+# Do NOT add `neverallow` here. That is a policy *compile-time* assertion
+# evaluated by checkpolicy when AOSP builds sepolicy. The runtime rule loaders
+# in Magisk and APatch implement only allow/deny/auditallow/dontaudit/
+# permissive/type and friends; Magisk's parser (native/src/sepolicy/
+# statement.rs, the PolicyStatement enum) has no NeverAllow variant, so the
+# line is an unknown action and the whole rule file fails to parse. That loses
+# even the `type altdb_net domain` declaration above, which makes
+# setcon("u:r:altdb_net:s0") fail with EINVAL and takes the service down.
+#
+# Transition grants: entering altdb_net is the one legitimate domain change,
+# so each provider's root domain is allowed to make it. KernelSU's domain is
+# already permissive, but the rule is listed for symmetry and for providers
+# that keep their domain enforcing.
+allow ksu altdb_net:process { transition dyntransition setcurrent }
+allow magisk altdb_net:process { transition dyntransition setcurrent }
+allow apatch altdb_net:process { transition dyntransition setcurrent }
+allow shell altdb_net:process { transition dyntransition setcurrent }

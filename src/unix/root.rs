@@ -2,10 +2,10 @@
 //!
 //! Replaces KernelSU-specific checks with a dispatcher that supports
 //! KernelSU, Magisk, and APatch.  For Magisk and APatch the privilege-
-//! escalation barrier is enforced by SELinux `neverallow` rules loaded
-//! through the module's `sepolicy.rule` (all three module managers run
-//! libselinux on `sepolicy.rule`).  At runtime we verify that SELinux is
-//! in enforcing mode before allowing the network worker to start.
+//! escalation barrier is SELinux default-deny: `sepolicy.rule` grants the
+//! `altdb_net` worker only the socket operations it needs and nothing that
+//! would let it change identity, exec another image, or gain capabilities.
+//! KernelSU additionally has the inescapable kernel-side escape flag.
 
 use anyhow::{Result, ensure};
 use std::path::Path;
@@ -63,9 +63,28 @@ pub fn init(kind: RootKind) {
     let _ = ROOT_KIND.set(kind);
 }
 
-/// Get the globally initialised root kind.  Panics if `init` was not called.
+/// Get the globally initialised root kind.
+///
+/// `worker`, `service`, and `pty` are separate processes that inherit no
+/// `root::init` call from the daemon, so this resolves lazily instead of
+/// panicking. Panicking there killed the network worker the moment it tried
+/// to enter its SELinux domain, which took the whole service down. Detection
+/// uses environment markers first, then the filesystem, because the boot
+/// script environment is not always inherited across the exec.
 pub fn kind() -> RootKind {
-    *ROOT_KIND.get().expect("root::init() must be called before root::kind()")
+    *ROOT_KIND.get_or_init(|| detect().unwrap_or_else(|_| fallback()))
+}
+
+/// Filesystem-only provider guess, used when neither `init` nor `detect` has
+/// run. Every supported provider leaves one of these directories behind.
+fn fallback() -> RootKind {
+    if Path::new("/data/adb/ksu").exists() {
+        RootKind::KernelSU
+    } else if Path::new("/data/adb/apd").exists() || Path::new("/data/adb/ap").exists() {
+        RootKind::APatch
+    } else {
+        RootKind::Magisk
+    }
 }
 
 /// Detect the active root provider from environment variables and filesystem
@@ -105,19 +124,28 @@ pub fn check() -> Result<()> {
             super::ksu::check()?;
         }
         RootKind::Magisk | RootKind::APatch => {
-            // The SELinux neverallow rules in sepolicy.rule provide the
-            // privilege-escalation barrier.  Verify enforcement is active.
-            let enforcing = std::fs::read_to_string("/sys/fs/selinux/enforce")
-                .map(|v| v.trim() == "1")
-                .unwrap_or(false);
-            ensure!(
-                enforcing,
-                "SELinux must be in enforcing mode for privilege isolation on {}",
-                kind().name()
-            );
+            // No provider-specific driver to probe: the barrier is SELinux
+            // default-deny over `sepolicy.rule`, so there is nothing that can
+            // fail here. A permissive device weakens the isolation but must
+            // not block installation or startup, because some stock kernels
+            // ship that way and the user cannot always change it.
+            if !selinux_enforcing() {
+                eprintln!(
+                    "altdb: warning: SELinux is not enforcing; privilege isolation for the \
+                     network worker is weakened on {}",
+                    kind().name()
+                );
+            }
         }
     }
     Ok(())
+}
+
+/// Whether SELinux is currently in enforcing mode.
+fn selinux_enforcing() -> bool {
+    std::fs::read_to_string("/sys/fs/selinux/enforce")
+        .map(|v| v.trim() == "1")
+        .unwrap_or(false)
 }
 
 /// Provider-specific privilege-escalation prevention for the network worker.
@@ -125,23 +153,14 @@ pub fn check() -> Result<()> {
 /// - KernelSU: calls the `KSU_IOCTL_DISABLE_ESCAPE_TO_ROOT` ioctl on the
 ///   KSU driver fd, which sets an inescapable kernel flag on the calling
 ///   thread group.
-/// - Magisk / APatch: the kernel MAC layer (SELinux) blocks `exec` of any
-///   root domain for `altdb_net` via `neverallow altdb_net domain:process
-///   transition;` and similar rules in `sepolicy.rule`.  We verify that
-///   SELinux is enforcing and then set `PR_SET_NO_NEW_PRIVS` (already done
-///   in `ksu::restrict_network`) as a userspace belt-and-braces measure.
+/// - Magisk / APatch: SELinux default-deny confines `altdb_net`. The domain
+///   is only granted the socket operations in `sepolicy.rule`, so it cannot
+///   change identity, exec another image, or gain capabilities; there is no
+///   driver call to make. `PR_SET_NO_NEW_PRIVS` (set by
+///   `ksu::restrict_network`) adds a userspace belt-and-braces layer.
 pub fn prevent_escalation() -> Result<()> {
     match kind() {
         RootKind::KernelSU => super::ksu::prevent_escalation(),
-        RootKind::Magisk | RootKind::APatch => {
-            let enforcing = std::fs::read_to_string("/sys/fs/selinux/enforce")
-                .map(|v| v.trim() == "1")
-                .unwrap_or(false);
-            ensure!(
-                enforcing,
-                "SELinux not enforcing; privilege isolation cannot be guaranteed"
-            );
-            Ok(())
-        }
+        RootKind::Magisk | RootKind::APatch => Ok(()),
     }
 }

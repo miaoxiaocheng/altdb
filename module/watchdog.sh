@@ -29,11 +29,18 @@ rm -f "$STATE/service.stop" || exit 1
 
 # Start the WebUI HTTP server for providers without a manager WebView.
 # KernelSU hosts the WebUI through its manager; Magisk and APatch use this.
+# Its output goes to a log: a silent exit here is indistinguishable from a
+# broken daemon once the page renders, and the page itself can only report
+# that the control socket is unreachable.
 WEBUI_PID=
-if [ "$ROOT_KIND" = "Magisk" ] || [ "$ROOT_KIND" = "APatch" ]; then
-  "$MODDIR/bin/altdb" webui "$MODDIR/webroot" </dev/null >/dev/null 2>&1 &
+start_webui() {
+  "$MODDIR/bin/altdb" webui "$MODDIR/webroot" </dev/null \
+    >>"$STATE/webui.log" 2>&1 &
   WEBUI_PID=$!
   echo "$WEBUI_PID" >"$STATE/webui.pid" 2>/dev/null
+}
+if [ "$ROOT_KIND" = "Magisk" ] || [ "$ROOT_KIND" = "APatch" ]; then
+  start_webui
 fi
 
 PID=
@@ -53,6 +60,13 @@ check_stop() {
 DELAY=1
 while [ ! -f "$MODDIR/disable" ] && [ ! -f "$MODDIR/remove" ]; do
   check_stop
+  # The WebUI is the only way to reach the service on Magisk and APatch, so
+  # bring it back if it ever exits instead of leaving the user with a dead
+  # page until the next reboot.
+  if [ -n "$WEBUI_PID" ] && ! kill -0 "$WEBUI_PID" 2>/dev/null; then
+    echo "$(date) webui exited; restarting" >>"$STATE/webui.log" 2>/dev/null
+    start_webui
+  fi
   START=$(date +%s)
   "$MODDIR/bin/altdb" daemon 9>&- >"$STATE/service.log" 2>&1 &
   PID=$!

@@ -34,9 +34,28 @@ fn run() -> Result<()> {
             ensure!(args.len() == 1, "unexpected daemon options");
             daemon::run(path, false)
         }
-        "worker" => worker::run(),
-        "service" => services::run(),
-        "pty" => pty::run(),
+        "worker" => {
+            // Each child is a fresh process and inherits no OnceLock state from
+            // the daemon. Seed the provider when it is detectable, but never
+            // fail here: root::kind() falls back to filesystem detection, and a
+            // child that refuses to start would take the service down with it.
+            if let Ok(kind) = root::detect() {
+                root::init(kind);
+            }
+            worker::run()
+        }
+        "service" => {
+            if let Ok(kind) = root::detect() {
+                root::init(kind);
+            }
+            services::run()
+        }
+        "pty" => {
+            if let Ok(kind) = root::detect() {
+                root::init(kind);
+            }
+            pty::run()
+        }
         "probe-ksu" => ksu::prevent_escalation(),
         "probe-shell-su" => {
             ensure!(args.len() == 2, "probe mode required");

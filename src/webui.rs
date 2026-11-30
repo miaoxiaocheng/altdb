@@ -9,7 +9,7 @@
 use crate::config::Control;
 use crate::unix::daemon;
 use anyhow::{Context, Result, bail, ensure};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
@@ -55,7 +55,15 @@ fn handle(stream: &mut std::net::TcpStream, assets: &Path, state: &Path) -> Resu
     let path = if path.is_empty() { "/" } else { path };
 
     if let Some(rest) = path.strip_prefix("/api/") {
-        let reply = api(&method, rest, &body, state)?;
+        // api() already returns the daemon's reply envelope ({"ok":…}). Report
+        // transport failures in the same envelope with HTTP 200: a 5xx would
+        // reach the browser as a bare status code and the UI could only render
+        // its generic "service unavailable" string, hiding the real reason
+        // (missing control.sock, permission error, malformed request, …).
+        let reply = match api(&method, rest, &body, state) {
+            Ok(value) => value,
+            Err(e) => json!({ "ok": false, "error": e.to_string() }),
+        };
         write_response(stream, 200, "application/json", reply.to_string().as_bytes())?;
         return Ok(());
     }

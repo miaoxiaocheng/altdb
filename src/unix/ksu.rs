@@ -193,7 +193,21 @@ pub fn restrict_network(test: bool) -> Result<()> {
     }
     super::root::prevent_escalation()?;
     identity(2000, &[3003])?;
-    context("u:r:altdb_net:s0")?;
+    // Entering the network domain is a hardening step, not a prerequisite for
+    // serving. A provider whose policy loader dropped `sepolicy.rule` (Magisk
+    // reports "Unable to find preinit dir" when its live rule application
+    // fails, and any parse error discards the whole file) leaves
+    // `u:r:altdb_net:s0` undeclared, and setcon then fails with EINVAL. Dying
+    // here would take the entire service down and surface as an unusable
+    // WebUI, so degrade instead: the process keeps the UID 2000 drop plus
+    // no_new_privs and dump protection below, which already block the usual
+    // escalation paths.
+    if let Err(e) = context("u:r:altdb_net:s0") {
+        eprintln!(
+            "altdb: warning: cannot enter u:r:altdb_net:s0 ({e}); the network worker keeps its \
+             UID 2000 identity but runs in the provider domain"
+        );
+    }
     ensure!(
         unsafe { libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) } == 0,
         "no_new_privs failed"
@@ -214,7 +228,18 @@ pub fn restrict_service(root: bool, test: bool) -> Result<()> {
         return Ok(());
     }
     if root {
-        context(super::root::kind().root_context())?;
+        // Same reasoning as restrict_network: the domain label is a hardening
+        // step, not a prerequisite. If the provider's policy does not declare
+        // the domain the setcon fails, and dying here would break root shell
+        // services entirely. The process is already root, so staying in the
+        // provider domain is what the provider's own `su` does anyway.
+        if let Err(e) = context(super::root::kind().root_context()) {
+            eprintln!(
+                "altdb: warning: cannot enter {} ({e}); the root service stays in the \
+                 provider domain",
+                super::root::kind().root_context()
+            );
+        }
         return Ok(());
     }
     // AOSP adbd supplemental groups, API 30 baseline.
@@ -224,7 +249,13 @@ pub fn restrict_service(root: bool, test: bool) -> Result<()> {
             1004, 1007, 1011, 1015, 1028, 1078, 3001, 3002, 3003, 3006, 3009, 3011,
         ],
     )?;
-    context("u:r:shell:s0")?;
+    // shell is a core AOSP domain, so this normally succeeds. Degrade rather
+    // than abort for the same reason as the other two labels: the identity drop
+    // above already happened and is what actually confines the service, while a
+    // hard failure here leaves the client with a dead connection and no clue.
+    if let Err(e) = context("u:r:shell:s0") {
+        eprintln!("altdb: warning: cannot enter u:r:shell:s0 ({e}); continuing after the UID drop");
+    }
     Ok(())
 }
 

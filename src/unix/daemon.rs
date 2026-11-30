@@ -804,7 +804,18 @@ pub fn run(path: &Path, test: bool) -> Result<()> {
 }
 
 pub fn control(path: &Path, request: &Control) -> Result<Value> {
-    let mut socket = UnixStream::connect(path.join("control.sock"))?;
+    let socket_path = path.join("control.sock");
+    // Name the missing-socket case explicitly. It is the difference between
+    // "the daemon never started" (boot script or startup check failed) and
+    // "the daemon is running but rejected this request", and the UI can only
+    // relay the message it is given.
+    ensure!(
+        socket_path.exists(),
+        "the altdb daemon is not running: {} is missing. Check that the module \
+         booted (see /data/adb/altdb/service.log) and that post-fs-data.sh ran",
+        socket_path.display()
+    );
+    let mut socket = UnixStream::connect(&socket_path)?;
     socket.set_read_timeout(Some(Duration::from_secs(15)))?;
     socket.set_write_timeout(Some(Duration::from_secs(5)))?;
     let body = serde_json::to_vec(request)?;
