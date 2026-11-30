@@ -95,15 +95,20 @@ jobs:
         with:
           version: 9
       - name: Build module ZIP
-        # On failure, re-emit the log tail without "Compiling" noise via
-        # ::error:: annotations (readable through the annotations API).
+        # On failure: dump the non-Compiling tail to the job log (browsable),
+        # and re-emit ONLY the last 10 error-relevant lines as ::error::
+        # annotations. GitHub caps annotations at 10 per step, so the tail -40
+        # version silently dropped the real error behind pnpm noise.
         run: |
           set +e
           python3 scripts/build.py build > build.log 2>&1
           code=$?
           if [ $code -ne 0 ]; then
-            grep -v Compiling build.log | tail -40 | while IFS= read -r l; do
-              [ -n "$l" ] && echo "::error title=build exit $code::$l"
+            echo "----- build.log tail (non-Compiling, last 40) -----"
+            grep -v Compiling build.log | tail -40
+            echo "----- last error lines (10) -----"
+            grep -nE "error|Error|failed|FAILED|fatal|panicked|Traceback|undefined|No such file" build.log | tail -10 | while IFS= read -r l; do
+              echo "::error title=build exit $code::$l"
             done
           fi
           exit $code
