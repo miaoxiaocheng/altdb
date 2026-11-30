@@ -118,37 +118,41 @@ jobs:
           ls "$ANDROID_HOME/ndk/29.0.14206865" >/dev/null
       - name: Install cargo-ndk (direct download)
         # cargo install cargo-ndk compiles cargo-ndk + its deps and dies with
-        # exit 101 (OOM) on the runner. cargo-binstall finds no prebuilt for
-        # cargo-ndk (Run#19: "Fallback to cargo-install is disabled"), so
-        # download the release binary directly from cargo-ndk GitHub releases.
+        # exit 101 (OOM) on the runner. cargo-binstall has no prebuilt for
+        # cargo-ndk, so download the musl release binary directly. Resolve the
+        # asset by parsing the release JSON (no fragile grep on the name).
         run: |
           set +e
           mkdir -p ~/.cargo/bin
-          # Resolve the latest release asset for x86_64 linux (musl static).
-          asset=$(curl -fsSL https://api.github.com/repos/bbqsrc/cargo-ndk/releases/latest | grep -oE 'https://[^"]*cargo-ndk-x86_64-unknown-linux-musl-v[0-9.]+\.tgz' | head -1)
+          meta=$(curl -fsSL https://api.github.com/repos/bbqsrc/cargo-ndk/releases/latest)
           code=$?
-          if [ $code -ne 0 ] || [ -z "$asset" ]; then
-            echo "::error title=cargo-ndk asset not found::curl api.github.com/repos/bbqsrc/cargo-ndk/releases/latest returned no x86_64-unknown-linux-musl.tar.gz asset"
-            curl -fsSL https://api.github.com/repos/bbqsrc/cargo-ndk/releases/latest 2>&1 | head -60
+          if [ $code -ne 0 ] || [ -z "$meta" ]; then
+            echo "::error title=cargo-ndk release fetch failed::curl api.github.com/repos/bbqsrc/cargo-ndk/releases/latest exit $code"
             exit 1
           fi
-          echo "downloading $asset"
-          curl -fsSL "$asset" -o /tmp/cargo-ndk.tar.gz -w "http %{http_code} size %{size_download}\n" 2>&1
+          asset_url=$(python3 -c "import json,sys;m=json.loads(sys.stdin.read());u=[a['browser_download_url'] for a in m.get('assets',[]) if 'x86_64-unknown-linux-musl' in a['name'] and a['name'].endswith('.tgz')];print(u[0] if u else '')" <<<"$meta")
+          if [ -z "$asset_url" ]; then
+            echo "::error title=cargo-ndk asset not found::no x86_64-unknown-linux-musl .tgz asset in latest release"
+            echo "$meta" | python3 -c "import json,sys;[print(a['name']) for a in json.loads(sys.stdin.read()).get('assets',[])]" | tail -30
+            exit 1
+          fi
+          echo "asset_url=$asset_url"
+          curl -fSL "$asset_url" -o /tmp/cargo-ndk.tgz 2>/tmp/dl.err
           code=$?
           if [ $code -ne 0 ]; then
-            echo "::error title=cargo-ndk download failed::curl exit $code for $asset"
-            exit 1
+            tail -20 /tmp/dl.err | while IFS= read -r l; do
+              [ -n "$l" ] && echo "::error title=cargo-ndk download exit $code::$l"
+            done
+            exit $code
           fi
-          tar -xzf /tmp/cargo-ndk.tar.gz -C ~/.cargo/bin
+          tar -xzf /tmp/cargo-ndk.tgz -C ~/.cargo/bin
           chmod +x ~/.cargo/bin/cargo-ndk
-          ~/.cargo/bin/cargo-ndk --version 2>&1
+          ~/.cargo/bin/cargo-ndk --version
           code=$?
           if [ $code -ne 0 ]; then
             echo "::error title=cargo-ndk not runnable::cargo-ndk --version exit $code"
-            ls -la ~/.cargo/bin/cargo-ndk 2>&1
-            file ~/.cargo/bin/cargo-ndk 2>&1
+            exit $code
           fi
-          exit $code
       - name: Install pnpm
         uses: pnpm/action-setup@v4
         with:
