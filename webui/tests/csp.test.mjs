@@ -4,7 +4,7 @@ import test from 'node:test';
 
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 
-function policy(): string {
+function policy() {
   const meta = html.match(
     /<meta\s+http-equiv="Content-Security-Policy"\s+content="([^"]+)"/,
   );
@@ -12,7 +12,7 @@ function policy(): string {
   return meta[1];
 }
 
-function directive(name: string): string[] {
+function directive(name) {
   const found = policy()
     .split(';')
     .map((part) => part.trim())
