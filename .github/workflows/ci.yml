@@ -93,17 +93,29 @@ jobs:
           java-version: 17
       - name: Set up Android SDK + NDK
         # The ubuntu-latest runner ships a full Android SDK under ANDROID_HOME.
-        # Use its sdkmanager (no third-party action, no manual download) to add
-        # the NDK version verified in docs/BUILD.md, then export the env vars
-        # cargo-ndk and CMake expect.
+        # Reuse its sdkmanager (no third-party action, no manual download) to add
+        # the NDK version verified in docs/BUILD.md, exporting the env vars
+        # cargo-ndk and CMake expect. If the NDK is already present, skip.
         run: |
-          set -euxo pipefail
+          set -x
           echo "ANDROID_HOME=${ANDROID_HOME}"
+          ls -la "$ANDROID_HOME" || true
+          ls -la "$ANDROID_HOME/ndk" 2>/dev/null || echo "no ndk dir yet"
+          SDKM="$(ls "$ANDROID_HOME"/cmdline-tools/latest/bin/sdkmanager 2>/dev/null || true)"
+          echo "sdkmanager=${SDKM:-<none>}"
+          if [ ! -d "$ANDROID_HOME/ndk/29.0.14206865" ]; then
+            if [ -n "$SDKM" ]; then
+              yes | "$SDKM" --licenses >/dev/null || true
+              "$SDKM" "ndk;29.0.14206865"
+            else
+              echo "::error title=sdkmanager not found::cmdline-tools/sdkmanager missing under ANDROID_HOME=$ANDROID_HOME"
+              exit 1
+            fi
+          else
+            echo "NDK 29.0.14206865 already present; skip install"
+          fi
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
-          ls -d "$ANDROID_HOME"
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --version
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865"
+          ls "$ANDROID_HOME/ndk/29.0.14206865" >/dev/null
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --version 4.1.2 --locked
       - name: Install pnpm
