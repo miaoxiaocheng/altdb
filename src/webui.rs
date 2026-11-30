@@ -48,7 +48,12 @@ pub fn serve(assets: &Path, state: &Path) -> Result<()> {
         let addr = format!("127.0.0.1:{candidate}");
         match TcpListener::bind(&addr) {
             Ok(l) => {
-                eprintln!("altdb: WebUI listening on http://{addr}");
+                // Stamp the version: after a module update the first question
+                // is always whether the running build is the new one.
+                eprintln!(
+                    "altdb {}: WebUI listening on http://{addr}",
+                    env!("CARGO_PKG_VERSION")
+                );
                 listener = Some(l);
                 break;
             }

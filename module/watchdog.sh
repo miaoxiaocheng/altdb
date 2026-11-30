@@ -38,6 +38,12 @@ rm -f "$STATE/service.stop" || exit 1
 # that the control socket is unreachable.
 WEBUI_PID=
 start_webui() {
+  # Mark the start of each run and name the installed build. webui.log is
+  # append-only across updates, so without this two boots are indistinguishable
+  # and there is no way to tell which ZIP is actually running.
+  VER=$(grep '^version=' "$MODDIR/module.prop" 2>/dev/null | cut -d= -f2)
+  CODE=$(grep '^versionCode=' "$MODDIR/module.prop" 2>/dev/null | cut -d= -f2)
+  echo "--- $(date) starting WebUI, module $VER ($CODE)" >>"$STATE/webui.log" 2>/dev/null
   # 9>&- so the WebUI does not inherit the watchdog's flock and keep the
   # service lock held after the watchdog exits.
   "$MODDIR/bin/altdb" webui "$MODDIR/webroot" 9>&- </dev/null \

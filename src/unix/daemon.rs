@@ -597,6 +597,10 @@ pub fn run(path: &Path, test: bool) -> Result<()> {
     let control = UnixListener::bind(&socket_path)?;
     fs::set_permissions(&socket_path, fs::Permissions::from_mode(0o600))?;
     control.set_nonblocking(true)?;
+    // The watchdog redirects stderr here. Without a line of our own an empty
+    // service.log is ambiguous: it reads the same whether the daemon is
+    // healthy and quiet or never started at all.
+    eprintln!("altdb: daemon ready, control socket at {}", socket_path.display());
     let mut d = Daemon {
         store,
         test,
