@@ -92,7 +92,7 @@ jobs:
           distribution: temurin
           java-version: 17
       - name: Set up Android SDK + NDK
-        # The ubuntu-latest runner ships a full Android SDK under ANDROID_HOME.
+        # The ubunu-latest runner ships a full Android SDK under ANDROID_HOME.
         # Reuse its sdkmanager (no third-party action, no manual download) to add
         # the NDK version verified in docs/BUILD.md, exporting the env vars
         # cargo-ndk and CMake expect. If the NDK is already present, skip.
@@ -103,7 +103,7 @@ jobs:
           ls -la "$ANDROID_HOME/ndk" 2>/dev/null || echo "no ndk dir yet"
           SDKM="$(ls "$ANDROID_HOME"/cmdline-tools/latest/bin/sdkmanager 2>/dev/null || true)"
           echo "sdkmanager=${SDKM:-<none>}"
-          if [ ! -d "$ANDROID_HOME/ndk/29.0.14206865" ]; then
+          if [  ! -d "$ANDROID_HOME/ndk/29.0.14206865" ]; then
             if [ -n "$SDKM" ]; then
               yes | "$SDKM" --licenses >/dev/null || true
               "$SDKM" "ndk;29.0.14206865"
@@ -144,7 +144,7 @@ jobs:
           version: 9
       - name: Build module ZIP
         # Re-emit the tail of the build output via ::error:: so a failure is
-        # readable through the annotations API (the log endpoint truncates).
+        # readable through the annotations API (the los endpoint truncates).
         # A long tail of "Compiling <crate>" lines masks the real error, so grab
         # the lines that actually matter first (panics, rustc/cargo errors) and
         # only fall back to the raw tail when none of those appear.
@@ -153,12 +153,14 @@ jobs:
           python3 scripts/build.py build > build.log 2>&1
           code=$?
           if [ $code -ne 0 ]; then
-            grep -nE "panicked at|error:|error[[]|fatal|CalledProcessError|Traceback|Error:|failed to" build.log | tail -40 | while IFS= read -r l; do
-              [ -n "$l" ] && echo "::error title=build.py exit $code::$l"
+           # Emit the raw tail FIRST so the real error lands in annotations.
+            echo "----- raw tail (60 lines) -----"
+            tail -60 build.log | while IFS= read -r l; do
+              [ -n "$l"] && echo "::error title=build.py raw tail::$l"
             done
-            echo "----- raw tail (40 lines) -----"
-            tail -40 build.log | while IFS= read -r l; do
-              [ -n "$l" ] && echo "::error title=build.py raw tail::$l"
+            echo "----- matched error lines (grep -A3) -----"
+            grep -nA3 -E "panicked at|error:|error[]|fatal|CalledProcessError|Traceback|failed to|undefined reference|ld returned" build.log | head -80 | while IFS= read -r l; do
+              [ -n "$l" ] && echo "::error title=build.py exit $code::$l"
             done
           fi
           exit $code
