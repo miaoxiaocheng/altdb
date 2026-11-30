@@ -117,7 +117,18 @@ jobs:
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
           ls "$ANDROID_HOME/ndk/29.0.14206865" >/dev/null
       - name: Install cargo-ndk
-        run: cargo install cargo-ndk --version 4.1.2 --locked
+        # Re-emit cargo-ndk install output via ::error:: on failure. Prefer
+        # cargo-binstall when available so we don't spend minutes compiling.
+        run: |
+          set +e
+          cargo install cargo-ndk --version 4.1.2 --locked > cndk.log 2>&1
+          code=$?
+          if [ $code -ne 0 ]; then
+            tail -40 cndk.log | while IFS= read -r l; do
+              [ -n "$l" ] && echo "::error title=cargo-ndk exit $code::$l"
+            done
+          fi
+          exit $code
       - name: Install pnpm
         uses: pnpm/action-setup@v4
         with:
