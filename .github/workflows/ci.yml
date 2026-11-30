@@ -125,7 +125,7 @@ jobs:
           set +e
           mkdir -p ~/.cargo/bin
           # Resolve the latest release asset for x86_64 linux (musl static).
-          asset=$(curl -fsSL https://api.github.com/repos/bbqsrc/cargo-ndk/releases/latest | grep -oE 'https://[^\"]*cargo-ndk-x86_64-unknown-linux-musl-v[0-9.]+\\.tar\\.gz' | head -1)
+          asset=$(curl -fsSL https://api.github.com/repos/bbqsrc/cargo-ndk/releases/latest | grep -oE 'https://[^"]*cargo-ndk-x86_64-unknown-linux-musl-v[0-9.]+\.tgz' | head -1)
           code=$?
           if [ $code -ne 0 ] || [ -z "$asset" ]; then
             echo "::error title=cargo-ndk asset not found::curl api.github.com/repos/bbqsrc/cargo-ndk/releases/latest returned no x86_64-unknown-linux-musl.tar.gz asset"
@@ -133,7 +133,7 @@ jobs:
             exit 1
           fi
           echo "downloading $asset"
-          curl -fsSL "$asset" -o /tmp/cargo-ndk.tar.gz -w "http %{http_code} size %{size_download}\\n" 2>&1
+          curl -fsSL "$asset" -o /tmp/cargo-ndk.tar.gz -w "http %{http_code} size %{size_download}\n" 2>&1
           code=$?
           if [ $code -ne 0 ]; then
             echo "::error title=cargo-ndk download failed::curl exit $code for $asset"
