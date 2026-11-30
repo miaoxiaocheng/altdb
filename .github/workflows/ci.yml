@@ -40,9 +40,7 @@ jobs:
         continue-on-error: true
       # The target is aarch64-linux-android, so test binaries cannot be executed
       # on the x86_64 runner. `cargo check --all-targets` is the correct Android
-      # verification. On failure, re-emit each output line via ::error:: so the
-      # real rustc/cargo message becomes a check annotation (readable through the
-      # annotations API) instead of being lost to log truncation.
+      # verification: it type-checks every crate and target including tests.
       - name: Check
         run: |
           set +e
@@ -93,11 +91,15 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
       - name: Install Android NDK
-        # Verified NDK per docs/BUILD.md.
+        # Verified NDK per docs/BUILD.md. sdkmanager ships with the SDK the
+        # action above installs and is on PATH once ANDROID_HOME is exported.
         run: |
           sdkmanager --install "ndk;29.0.14206865"
-          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/29.0.14206865" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --version 4.1.2 --locked
       - name: Install pnpm
