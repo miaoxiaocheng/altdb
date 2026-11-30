@@ -116,26 +116,37 @@ jobs:
           fi
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
           ls "$ANDROID_HOME/ndk/29.0.14206865" >/dev/null
-      - name: Install cargo-ndk (prebuilt)
+      - name: Install cargo-ndk (direct download)
         # cargo install cargo-ndk compiles cargo-ndk + its deps and dies with
-        # exit 101 (OOM) on the runner. cargo-binstall fetches a prebuilt
-        # binary instead, so no compilation and no OOM.
+        # exit 101 (OOM) on the runner. cargo-binstall finds no prebuilt for
+        # cargo-ndk (Run#19: "Fallback to cargo-install is disabled"), so
+        # download the release binary directly from cargo-ndk GitHub releases.
         run: |
           set +e
-          curl -fsSL https://raw.githubusercontent.com/cargo-bins/cargo-binstall/main/install-from-binstall-release.sh | bash > binstall.log 2>&1
+          mkdir -p ~/.cargo/bin
+          # Resolve the latest release asset for x86_64 linux (musl static).
+          asset=$(curl -fsSL https://api.github.com/repos/bbqsrc/cargo-ndk/releases/latest | grep -oE 'https://[^\"]*cargo-ndk-x86_64-unknown-linux-musl-v[0-9.]+\\.tar\\.gz' | head -1)
           code=$?
-          if [ $code -ne 0 ]; then
-            tail -40 binstall.log | while IFS= read -r l; do
-              [ -n "$l" ] && echo "::error title=binstall bootstrap exit $code::$l"
-            done
-            exit $code
+          if [ $code -ne 0 ] || [ -z "$asset" ]; then
+            echo "::error title=cargo-ndk asset not found::curl api.github.com/repos/bbqsrc/cargo-ndk/releases/latest returned no x86_64-unknown-linux-musl.tar.gz asset"
+            curl -fsSL https://api.github.com/repos/bbqsrc/cargo-ndk/releases/latest 2>&1 | head -60
+            exit 1
           fi
-          cargo binstall -y cargo-ndk@4.1.2 > cndk.log 2>&1
+          echo "downloading $asset"
+          curl -fsSL "$asset" -o /tmp/cargo-ndk.tar.gz -w "http %{http_code} size %{size_download}\\n" 2>&1
           code=$?
           if [ $code -ne 0 ]; then
-            tail -40 cndk.log | while IFS= read -r l; do
-              [ -n "$l" ] && echo "::error title=cargo binstall cargo-ndk exit $code::$l"
-            done
+            echo "::error title=cargo-ndk download failed::curl exit $code for $asset"
+            exit 1
+          fi
+          tar -xzf /tmp/cargo-ndk.tar.gz -C ~/.cargo/bin
+          chmod +x ~/.cargo/bin/cargo-ndk
+          ~/.cargo/bin/cargo-ndk --version 2>&1
+          code=$?
+          if [ $code -ne 0 ]; then
+            echo "::error title=cargo-ndk not runnable::cargo-ndk --version exit $code"
+            ls -la ~/.cargo/bin/cargo-ndk 2>&1
+            file ~/.cargo/bin/cargo-ndk 2>&1
           fi
           exit $code
       - name: Install pnpm
