@@ -18,15 +18,18 @@ System adbd and its existing authorizations are left untouched.
 ## Requirements
 
 - Android 11 or later on an ARM64 device.
-- KernelSU v3.2.5 (32525) or later.
+- One of: KernelSU v3.2.5 (32525) or later, Magisk, or APatch.
 - A computer with `adb` installed. TCP requires a reachable local network; vsock requires a virtual machine with an AF_VSOCK transport.
 
 ## Getting started
 
-1. Install the module ZIP in KernelSU Manager. With hot install support it starts immediately; otherwise restart the phone as prompted.
+1. Install the module ZIP in your root manager (KernelSU Manager, Magisk app, or APatch Manager). With KernelSU hot install support it starts immediately; otherwise restart the phone as prompted.
 2. Turn off system USB debugging and wireless debugging.
-3. Open the module WebUI. For vsock, follow the **vsock** section below. For TCP, wait for the service to start and select **Start pairing**.
-4. Run the commands shown in the WebUI on your computer. Enter the six-digit code when prompted:
+3. Open the WebUI:
+   - **KernelSU:** open the module WebUI from the manager.
+   - **Magisk / APatch:** open `http://127.0.0.1:8927` in the device browser, or forward it with `adb forward tcp:8927 tcp:8927` and open `http://127.0.0.1:8927` on your computer.
+4. For vsock, follow the **vsock** section below. For TCP, wait for the service to start and select **Start pairing**.
+5. Run the commands shown in the WebUI on your computer. Enter the six-digit code when prompted:
 
    ```sh
    adb pair PHONE_IP:PAIRING_PORT
@@ -35,6 +38,15 @@ System adbd and its existing authorizations are left untouched.
 
 Pairing and connection ports are different. The pairing window lasts five minutes and closes after a successful pairing.
 On later connections, use `adb connect` directly. Paired computers may also reconnect automatically when network discovery is available.
+
+## Privilege isolation
+
+The ADB network process runs as UID 2000 (`shell`) in its own SELinux domain `altdb_net`. It cannot execute `su`, change its identity, or gain root capabilities.
+
+- **KernelSU** enforces this with the `KSU_IOCTL_DISABLE_ESCAPE_TO_ROOT` kernel flag set on the network process.
+- **Magisk / APatch** enforce it with `neverallow` rules in `module/sepolicy.rule`, which each manager's policy compiler loads and enforces at boot.
+
+Shell services follow your root manager's authorization for `su` access.
 
 ## Settings and permissions
 
@@ -55,7 +67,7 @@ Connections use shell permissions by default. Shell access to `su` follows Kerne
 
 On KernelSU versions with hot install support, installing or updating altdb starts the new version without rebooting. An update restarts the service and disconnects existing sessions; paired computers can reconnect without pairing again. Older KernelSU versions apply the module after a reboot.
 
-After `adb root`, new shells append `/data/adb/ksu/bin` to `PATH`. Interactive shells load `/data/adb/ksu/.ksurc` when it exists, matching KernelSU; non-interactive commands such as `adb shell command` and `adb exec-out command` do not load it. `adb unroot` restores the normal environment for new shells.
+After `adb root`, new shells append the provider's `bin` directory to `PATH` (`/data/adb/ksu/bin`, `/data/adb/magisk`, or `/data/adb/ap/bin`). Interactive shells load the provider's rc file when it exists (currently `/data/adb/ksu/.ksurc` on KernelSU); non-interactive commands such as `adb shell command` and `adb exec-out command` do not load it. `adb unroot` restores the normal environment for new shells.
 
 ## vsock
 

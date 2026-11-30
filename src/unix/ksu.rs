@@ -191,7 +191,7 @@ pub fn restrict_network(test: bool) -> Result<()> {
         );
         return Ok(());
     }
-    prevent_escalation()?;
+    super::root::prevent_escalation()?;
     identity(2000, &[3003])?;
     context("u:r:altdb_net:s0")?;
     ensure!(
@@ -214,7 +214,7 @@ pub fn restrict_service(root: bool, test: bool) -> Result<()> {
         return Ok(());
     }
     if root {
-        context("u:r:ksu:s0")?;
+        context(super::root::kind().root_context())?;
         return Ok(());
     }
     // AOSP adbd supplemental groups, API 30 baseline.

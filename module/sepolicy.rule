@@ -1,18 +1,25 @@
-# Network parsing domain. Services themselves transition to shell (or ksu).
+# Network parsing domain. Services themselves transition to shell (or root).
 type altdb_net domain
 # KernelSU already makes ksu permissive and grants domain -> ksu sigchld,
 # fd use, and unix_stream_socket { read write connectto getopt getattr }.
 # Do not repeat those grants. Additional inherited-socket operations below
 # are checked against the calling domain, even when the socket is ksu-labeled.
-# KernelSU's policy loader expects actual type names, not TE's self keyword.
+# Root managers' policy loaders expect actual type names, not TE's self keyword.
 allow altdb_net altdb_net process { fork sigchld }
 allow altdb_net altdb_net fd use
 allow altdb_net shell fd use
+# Root-mode ADB service domain and inherited-socket grants per provider.
 allow altdb_net ksu unix_stream_socket { setopt ioctl shutdown }
+allow altdb_net magisk unix_stream_socket { setopt ioctl shutdown }
+allow altdb_net apatch unix_stream_socket { setopt ioctl shutdown }
 allow altdb_net altdb_net unix_stream_socket { create read write getattr getopt setopt ioctl shutdown }
 allow altdb_net altdb_net tcp_socket { create read write getattr getopt setopt ioctl accept listen shutdown }
 allow altdb_net ksu tcp_socket { read write getattr getopt setopt ioctl accept listen shutdown }
+allow altdb_net magisk tcp_socket { read write getattr getopt setopt ioctl accept listen shutdown }
+allow altdb_net apatch tcp_socket { read write getattr getopt setopt ioctl accept listen shutdown }
 allow altdb_net ksu vsock_socket { read write getattr getopt setopt ioctl accept listen shutdown }
+allow altdb_net magisk vsock_socket { read write getattr getopt setopt ioctl accept listen shutdown }
+allow altdb_net apatch vsock_socket { read write getattr getopt setopt ioctl accept listen shutdown }
 allow altdb_net altdb_net vsock_socket { read write getattr getopt setopt ioctl accept listen shutdown }
 # Reverse listeners are created after the binder drops to shell. Their labels
 # remain shell when passed through the supervisor to the network process.
@@ -20,6 +27,8 @@ allow altdb_net shell tcp_socket { read write getattr getopt setopt ioctl accept
 allow altdb_net shell unix_stream_socket { read write getattr getopt setopt ioctl accept listen shutdown }
 allow altdb_net altdb_net udp_socket { read write getattr getopt setopt ioctl sendto recvfrom }
 allow altdb_net ksu udp_socket { read write getattr getopt setopt ioctl sendto recvfrom }
+allow altdb_net magisk udp_socket { read write getattr getopt setopt ioctl sendto recvfrom }
+allow altdb_net apatch udp_socket { read write getattr getopt setopt ioctl sendto recvfrom }
 allow altdb_net node node { recvfrom sendto }
 allow altdb_net netif netif { ingress egress }
 allow altdb_net system_file file { read open getattr map }
@@ -27,3 +36,21 @@ allow altdb_net system_lib_file file { read open getattr map }
 allow altdb_net null_device chr_file { read write getattr }
 allow altdb_net random_device chr_file { read open getattr }
 allow shell ksu unix_stream_socket { setopt ioctl shutdown }
+allow shell magisk unix_stream_socket { setopt ioctl shutdown }
+allow shell apatch unix_stream_socket { setopt ioctl shutdown }
+
+# Privilege-escalation barrier for Magisk and APatch.
+#
+# KernelSU enforces isolation with the KSU_IOCTL_DISABLE_ESCAPE_TO_ROOT kernel
+# flag; Magisk and APatch have no equivalent ioctl, so the kernel MAC layer is
+# used instead. These neverallow rules make it a compile-time policy violation
+# for altdb_net to change its identity, execute another program image, or gain
+# the capabilities needed to escape its UID 2000 confinement. SELinux denies by
+# default, so the process cannot reach a root-capable domain without these being
+# violated.
+#
+# altdb_net is confined to the socket parsing ADB needs: fork/sigchld are
+# granted above, but execute and any identity/attribute change are forbidden.
+neverallow altdb_net *:process { transition dyntransition setcurrent setexec setfscreate setsockcreate };
+neverallow altdb_net *:capability { setuid setgid setpcap sys_admin sys_ptrace };
+neverallow altdb_net *:capability2 *;

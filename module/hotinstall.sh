@@ -1,6 +1,16 @@
 #!/system/bin/sh
 MODDIR=${0%/*}
-BUSYBOX=/data/adb/ksu/bin/busybox
+# Locate the provider's BusyBox (hot installation is a KernelSU feature, but
+# resolve Magisk/APatch BusyBox too for consistency).
+if [ -x /data/adb/ksu/bin/busybox ]; then
+  BUSYBOX=/data/adb/ksu/bin/busybox
+elif [ -x /data/adb/magisk/busybox ]; then
+  BUSYBOX=/data/adb/magisk/busybox
+elif [ -x /data/adb/ap/bin/busybox ]; then
+  BUSYBOX=/data/adb/ap/bin/busybox
+else
+  BUSYBOX=busybox
+fi
 export ASH_STANDALONE=1
 
 # KernelSU has already replaced the module directory and loaded sepolicy.rule.

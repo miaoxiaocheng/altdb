@@ -19,6 +19,10 @@ done
 # Hot install scripts have a 30-second budget. Bound the CLI call and share
 # the remaining wait budget across both locks.
 timeout 5 "$MODDIR/bin/altdb" ctl stop >/dev/null 2>&1
+# The local HTTP WebUI server (Magisk/APatch) runs outside the watchdog's own
+# process; stop it explicitly so the replacement watchdog owns a clean port.
+kill -TERM "$(cat "$STATE/webui.pid" 2>/dev/null)" 2>/dev/null
+rm -f "$STATE/webui.pid"
 
 # ctl stop acknowledges the request before shutdown finishes. Wait for both
 # owners to exit so the new service cannot lose the race for either lock.

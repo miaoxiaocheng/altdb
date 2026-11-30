@@ -1,6 +1,7 @@
 use super::{
     ipc::{self, Message, Request, ServiceStart},
-    ksu, mdns, network,
+    ksu::{self, NativeMonitor, SETTINGS_UNAVAILABLE},
+    mdns, network, root,
     socket::{self, Endpoint},
     store::Store,
 };
@@ -578,7 +579,8 @@ pub fn run(path: &Path, test: bool) -> Result<()> {
         "test mode is unavailable on Android"
     );
     if !test {
-        ksu::check()?;
+        root::init(root::detect()?);
+        root::check()?;
     }
     STOP.store(false, Ordering::Relaxed);
     unsafe {

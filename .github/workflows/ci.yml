@@ -1,0 +1,100 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  # Match .cargo/config.toml so `cargo check`/`clippy`/`test` use Android's cfg
+  # and standard library. With no CARGO_NDK_SYSROOT_PATH set, build.rs emits
+  # metadata only and skips the BoringSSL/CMake native step, so these jobs need
+  # neither the NDK nor a BoringSSL fetch.
+  CARGO_BUILD_TARGET: aarch64-linux-android
+
+jobs:
+  rust:
+    name: Rust (fmt, clippy, test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust toolchain
+        # rust-toolchain.toml pins 1.97.1 with rustfmt, clippy and the
+        # aarch64-linux-android target; rustup reads it automatically.
+        run: rustup show active-toolchain && rustup component list --installed
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: rust-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+      - name: Format check
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --locked
+
+  webui:
+    name: WebUI (typecheck, test)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: webui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: webui/pnpm-lock.yaml
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Typecheck
+        run: pnpm run build
+      - name: Test
+        run: pnpm test
+
+  build:
+    name: Android ARM64 module
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install Rust toolchain
+        run: rustup show active-toolchain
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Install Android NDK
+        # Verified NDK per docs/BUILD.md.
+        run: |
+          sdkmanager --install "ndk;29.0.14206865"
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/29.0.14206865" >> "$GITHUB_ENV"
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --version 4.1.2 --locked
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - name: Build module ZIP
+        run: python3 scripts/build.py build
+      - name: Upload module ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: altdb-module
+          path: |
+            dist/*.zip
+            dist/*.zip.sha256
+          if-no-files-found: error

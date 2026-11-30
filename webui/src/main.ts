@@ -1,4 +1,4 @@
-import { exec } from 'kernelsu';
+import { rpc, BridgeError } from './bridge';
 import {
   languageStorageKey,
   preference,
@@ -78,33 +78,8 @@ function notice(key: MessageKey, error = false, detail?: string) {
 }
 function failure(error: unknown) {
   if (error instanceof UiError) notice(error.key, true);
+  else if (error instanceof BridgeError) notice(error.key as MessageKey, true);
   else notice('error_detail', true, error instanceof Error ? error.message : String(error));
-}
-function payload(value: unknown): string {
-  const bytes = new TextEncoder().encode(JSON.stringify(value));
-  return btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''))
-    .replaceAll('+', '-')
-    .replaceAll('/', '_')
-    .replace(/=+$/, '');
-}
-async function rpc<T>(request: object): Promise<T> {
-  // Only a fixed binary and a base64url alphabet enter the shell command.
-  const encoded = payload(request);
-  if (!/^[A-Za-z0-9_-]+$/.test(encoded)) throw new UiError('encoding_failed');
-  const result = await exec(`/data/adb/modules/altdb/bin/altdb ctl --request '${encoded}'`);
-  if (!result.stdout.trim()) throw new UiError('no_service');
-  let reply: { ok: boolean; data?: T; error?: string };
-  try {
-    reply = JSON.parse(result.stdout);
-  } catch {
-    throw new UiError('invalid_reply');
-  }
-  if (!reply || typeof reply.ok !== 'boolean') throw new UiError('invalid_reply');
-  if (!reply.ok || result.errno !== 0) {
-    if (reply.error) throw new Error(reply.error);
-    throw new UiError('failed');
-  }
-  return reply.data as T;
 }
 async function action(request: object) {
   if (busy) return;

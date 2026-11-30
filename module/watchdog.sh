@@ -1,8 +1,20 @@
 #!/system/bin/sh
 MODDIR=${0%/*}
 
-# KernelSU runs boot scripts in its standalone BusyBox shell. Keep the lock
-# outside the module directory so an upgrade cannot create a second watchdog.
+# Detect root provider and start the WebUI server for Magisk/APatch.
+if [ "$KSU" = true ]; then
+  ROOT_KIND="KernelSU"
+elif [ "$APATCH" = true ] || [ -x /data/adb/apd ]; then
+  ROOT_KIND="APatch"
+elif [ -n "$MAGISK_VER_CODE" ] || [ -d /data/adb/magisk ]; then
+  ROOT_KIND="Magisk"
+else
+  ROOT_KIND=""
+fi
+
+# Root managers run boot scripts in their standalone BusyBox shell. Keep the
+# lock outside the module directory so an upgrade cannot create a second
+# watchdog.
 umask 077
 STATE=/data/adb/altdb
 [ ! -L "$STATE" ] || exit 1
@@ -10,14 +22,25 @@ mkdir -p "$STATE" || exit 1
 chmod 0700 "$STATE" || exit 1
 [ ! -L "$STATE/service.log" ] || exit 1
 [ ! -L "$STATE/service.lock" ] || exit 1
+[ ! -L "$STATE/webui.pid" ] || exit 1
 exec 9>>"$STATE/service.lock" || exit 1
 flock -n 9 || exit 0
 rm -f "$STATE/service.stop" || exit 1
+
+# Start the WebUI HTTP server for providers without a manager WebView.
+# KernelSU hosts the WebUI through its manager; Magisk and APatch use this.
+WEBUI_PID=
+if [ "$ROOT_KIND" = "Magisk" ] || [ "$ROOT_KIND" = "APatch" ]; then
+  "$MODDIR/bin/altdb" webui "$MODDIR/webroot" </dev/null >/dev/null 2>&1 &
+  WEBUI_PID=$!
+  echo "$WEBUI_PID" >"$STATE/webui.pid" 2>/dev/null
+fi
 
 PID=
 stopping() {
   [ -n "$PID" ] && kill -TERM "$PID" 2>/dev/null
   [ -n "$PID" ] && wait "$PID" 2>/dev/null
+  [ -n "$WEBUI_PID" ] && kill -TERM "$WEBUI_PID" 2>/dev/null
   exit 0
 }
 trap stopping TERM INT

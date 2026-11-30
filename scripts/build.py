@@ -33,15 +33,22 @@ def run(*args, cwd=ROOT):
         raise subprocess.CalledProcessError(code, command)
 
 
-def flash(adb, archive, reboot):
+def flash(adb, archive, reboot, provider):
     remote = f"/data/local/tmp/altdb-{uuid.uuid4().hex}.zip"
 
     def su(command):
         return adb + ["shell", "su -c " + shlex.quote(command)]
 
+    # Each root manager ships its own module installer CLI.
+    installers = {
+        "kernelsu": "/data/adb/ksud module install {remote}",
+        "magisk": "/data/adb/magisk --install-module {remote}",
+        "apatch": "/data/adb/apd --install {remote}",
+    }
+    template = installers[provider]
     try:
         run(*adb, "push", archive, remote)
-        run(*su(f"/data/adb/ksud module install {remote}"))
+        run(*su(template.format(remote=remote)))
     finally:
         # Delete only this invocation's temporary ZIP; preserve installer errors.
         subprocess.run(su(f"rm -f {remote}"), check=False)
@@ -65,6 +72,12 @@ def main():
     )
     parser.add_argument("--reboot", action="store_true", help="reboot after a successful flash")
     parser.add_argument("-s", "--serial", help="adb device serial or IP:port for flash")
+    parser.add_argument(
+        "--provider",
+        choices=["kernelsu", "magisk", "apatch"],
+        default="kernelsu",
+        help="root provider for module flash command (default: kernelsu)",
+    )
     args = parser.parse_args()
     if args.action == "flash" and args.binary_only:
         parser.error("flash requires a module ZIP; --binary-only is not supported")
@@ -94,7 +107,7 @@ def main():
         version = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["package"][
             "version"
         ]
-        flash(adb, ROOT / f"dist/altdb-v{version}-arm64.zip", args.reboot)
+        flash(adb, ROOT / f"dist/altdb-v{version}-arm64.zip", args.reboot, args.provider)
 
 
 if __name__ == "__main__":

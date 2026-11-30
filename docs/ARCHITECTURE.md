@@ -3,21 +3,27 @@
 ## 进程
 
 ```text
-KernelSU WebUI ── exec 固定 CLI ── root-only control.sock
+WebUI ── exec 固定 CLI（KernelSU Manager WebView）── root-only control.sock
+     └─ 或 HTTP /api（本地 127.0.0.1:8927，Magisk/APatch）──────────────┘
                                       │
-                         UID 0 / ksu daemon / 管理与监听
+                         UID 0 / root daemon / 管理与监听
+                          域: u:r:ksu:s0 | u:r:magisk:s0 | u:r:apatch:s0
                             │ 私有 SOCK_SEQPACKET + SCM_RIGHTS
                             ├── UID 2000 / altdb_net 网络进程
                             │     TLS / SPAKE2 / ADB 流 / mDNS
                             └── 每服务独立子进程
-                                  UID 2000 / shell，或显式 UID 0 / ksu
+                                  UID 2000 / shell，或显式 UID 0 / root 域
 ```
 
 root 管理进程创建监听套接字，检查接口、原生调试、配置、主机授权，保存状态并启动服务；不解析网络上的 ADB、TLS 或 SYNC 数据。私有 IPC 对报文、FD 数量、操作种类作限制。服务子进程通过一次性的 fd 3 bootstrap 接收数据 socket，关闭 bootstrap 后，在处理服务数据和启动命令前切换身份。
 
-网络进程先设置 KernelSU 禁止提权，清空 capabilities / bounding set、降到 UID/GID 2000，再进入 `altdb_net` 域并设置 Linux no_new_privs。网络进程只有必要的已打开 socket 使用权限，不进入 shell / ksu，不读取持久化目录。TLS 私钥通过 root 私有 IPC 进入网络进程，磁盘副本仅 root 可读。
+模块启动时按环境探测当前 root 提供商（KernelSU / Magisk / APatch），并把提供商信息注入各进程的身份与路径决策（`src/unix/root.rs`）。
 
-普通服务采用 AOSP shell 基础附加组；在离开 ksu 域前完成 UID/GID 和 capabilities 降权，再进入 shell 域。shell 能否通过 `su` 提权由 KernelSU 的 shell 授权决定。root 模式只改变服务身份，网络进程始终保持禁止提权。
+网络进程先设置禁止提权，清空 capabilities / bounding set、降到 UID/GID 2000，再进入 `altdb_net` 域并设置 Linux no_new_privs。网络进程只有必要的已打开 socket 使用权限，不进入 shell / root 域，不读取持久化目录。TLS 私钥通过 root 私有 IPC 进入网络进程，磁盘副本仅 root 可读。
+
+禁止提权的隔离手段按提供商分派：KernelSU 在独立进程实际调用 `KSU_IOCTL_DISABLE_ESCAPE_TO_ROOT`，由内核在调用线程组上设置不可逃逸的 no_new_privs 标志；Magisk / APatch 没有等价 ioctl，改用内核 MAC 层，模块 `sepolicy.rule` 中的 `neverallow` 规则使 `altdb_net` 无法转换到任何可提权域、执行新程序映像或获得提权 capability，运行时校验 SELinux 处于 enforcing 模式，否则拒绝启动网络进程。
+
+普通服务采用 AOSP shell 基础附加组；在离开 root 域前完成 UID/GID 和 capabilities 降权，再进入 shell 域。shell 能否通过 `su` 提权由当前 root 提供商的 shell 授权决定。root 模式只改变服务身份，网络进程始终保持禁止提权。
 
 启动服务和 shell 时先清空环境，再从父进程按白名单传递 Android 运行时目录、存储目录和 classpath；`BOOTCLASSPATH` 等沿用设备 init/APEX 提供的值，不硬编码框架 jar 列表。这样保留 `app_process` / scrcpy 所需环境，同时不继承 `LD_*`、`CLASSPATH`、shell 启动钩子或 KernelSU 的 `ASH_STANDALONE`；客户端可在自己的 shell 命令中显式设置 `CLASSPATH`。网络进程不接收这组运行时变量。shell 的基础 PATH 包含系统及 ART/runtime APEX 等目录，并设置 HOME、TMPDIR、SHELL、TERM、USER 和 LOGNAME。root shell 在 PATH 末尾追加 `/data/adb/ksu/bin`，且在 `/data/adb/ksu/.ksurc` 为文件时显式设置 `ENV` 指向它，由交互式 shell 加载；非交互式 `shell -c` / exec 命令不执行 rc 文件。`adb unroot` 后新建 shell 恢复基础环境。daemon 应由正常 KernelSU 启动环境拉起。平台依据：[init 环境](https://android.googlesource.com/platform/system/core/+/refs/heads/main/rootdir/init.environ.rc.in)、[adbd shell 环境](https://android.googlesource.com/platform/packages/modules/adb/+/refs/heads/main/daemon/shell_service.cpp)、[KernelSU root shell](https://github.com/tiann/KernelSU/blob/main/userspace/ksud/src/su.rs)。
 
@@ -39,7 +45,7 @@ root 服务本身具有设备 root 权限，能修改系统与模块；不把允
 - 连接从 CNXN / STLS 升级至 TLS 1.3，客户端必须出示证书并证明持有私钥。TCP 核对授权表中的 SHA256(SPKI)，vsock 使用内核提供的宿主 CID 授权。没有旧式 AUTH/明文回退；关闭 session cache / tickets。
 - TLS 握手未完成的连接十秒后被网络主循环关闭；单次配对尝试二十秒，整体窗口五分钟。
 
-TCP 授权撤销同时删除磁盘记录、结束 root 管理的该主机会话，并通知网络进程关闭连接。网络侧在认证请求发出前登记主机身份，避免授权更新与认证回执之间的竞态；root 侧每次启动服务再次核对连接授权。
+TCP 授权撤销同时删除磁盘记录、结束 root 管理的该主机会_session，并通知网络进程关闭连接。网络侧在认证请求发出前登记主机身份，避免授权更新与认证回执之间的竞态；root 侧每次启动服务再次核对连接授权。
 
 ## 限额与背压
 

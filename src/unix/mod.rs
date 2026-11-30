@@ -3,6 +3,7 @@ mod environment;
 pub mod ipc;
 pub mod ksu;
 pub mod mdns;
+pub mod root;
 pub mod network;
 pub mod pty;
 pub mod services;

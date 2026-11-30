@@ -1,8 +1,9 @@
 use altdb::config::{Control, DATA_DIR};
-use altdb::unix::{daemon, ksu, pty, services, worker};
+use altdb::unix::{daemon, ksu, pty, root, services, worker};
+use altdb::webui;
 use anyhow::{Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 fn main() {
     if let Err(e) = run() {
@@ -18,7 +19,7 @@ fn run() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.is_empty() || args[0] == "--help" {
         println!(
-            "altdb {}\n  daemon\n  ctl <status|logs|pair-start|pair-stop|toggle|stop>\n  ctl --request <base64url-json>\n  doctor",
+            "altdb {}\n  daemon\n  ctl <status|logs|pair-start|pair-stop|toggle|stop>\n  ctl --request <base64url-json>\n  doctor\n  webui [assets-dir]",
             env!("CARGO_PKG_VERSION")
         );
         return Ok(());
@@ -42,9 +43,12 @@ fn run() -> Result<()> {
             ksu::probe_shell_su(args[1] == "allow")
         }
         "doctor" => {
+            // The su-isolation self-test is KSU-specific (kernel flag + su probe);
+            // other providers rely on SELinux neverallow and have no shell-su path.
             if args.get(1).map(String::as_str) == Some("--verify-su-isolation") {
                 ensure!(args.len() == 2, "unexpected doctor options");
-                ksu::check()?;
+                root::init(root::detect()?);
+                root::check()?;
                 let result = ksu::verify_su_isolation();
                 println!(
                     "{}",
@@ -52,7 +56,7 @@ fn run() -> Result<()> {
                         Ok(()) => serde_json::json!({
                             "ok": true,
                             "shell_authorized": true,
-                            "ksu_no_new_privs_blocks_su": true,
+                            "root_no_new_privs_blocks_su": true,
                         }),
                         Err(e) => serde_json::json!({"ok": false, "error": e.to_string()}),
                     }
@@ -60,18 +64,19 @@ fn run() -> Result<()> {
                 return result;
             }
             ensure!(args.len() == 1, "unexpected doctor options");
-            let result = ksu::check();
+            let result = (|| -> Result<serde_json::Value> {
+                root::init(root::detect()?);
+                root::check()?;
+                Ok(serde_json::json!({
+                    "ok": true,
+                    "root": root::kind().name(),
+                    "android_min": 30,
+                    "arch": "aarch64",
+                }))
+            })();
             match result {
                 Ok(info) => {
-                    println!(
-                        "{}",
-                        serde_json::json!({
-                            "ok": true,
-                            "kernelsu": info,
-                            "android_min": 30,
-                            "arch": "aarch64",
-                        })
-                    );
+                    println!("{}", info);
                     Ok(())
                 }
                 Err(e) => {
@@ -128,6 +133,15 @@ fn run() -> Result<()> {
             let request: Control = serde_json::from_str(&args[2])?;
             println!("{}", daemon::control(Path::new(&args[1]), &request)?);
             Ok(())
+        }
+        "webui" => {
+            // Serve the local HTTP WebUI. Optional arg: WebUI assets directory;
+            // defaults to the installed module webroot directory.
+            let assets = args
+                .get(1)
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("/data/adb/modules/altdb/webroot"));
+            webui::serve(&assets, Path::new(DATA_DIR))
         }
         _ => bail!("unsupported operation"),
     }
