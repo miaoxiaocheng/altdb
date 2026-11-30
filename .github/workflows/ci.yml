@@ -72,13 +72,13 @@ jobs:
       - name: Set up Android SDK + NDK
         run: |
           set -x
-          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          if [ ! -d "$ANDROID_HOME/ndk/29.0.14206865" ]; then
-            yes | "$SDKM" --licenses >/dev/null || true
-            "$SDKM" "ndk;29.0.14206865"
+          SDKM=$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager
+          if [ ! -d $ANDROID_HOME/ndk/29.0.14206865 ]; then
+            yes | $SDKM --licenses >/dev/null || true
+            $SDKM 'ndk;29.0.14206865'
           fi
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
-          ls "$ANDROID_HOME/ndk/29.0.14206865" >/dev/null
+          echo ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865 >> $GITHUB_ENV
+          ls $ANDROID_HOME/ndk/29.0.14206865 >/dev/null
       - name: Install native build tools
         run: |
           cmake --version | head -1
@@ -87,45 +87,45 @@ jobs:
         # rustc needs the NDK clang as the final linker; CC/CXX/AR only cover
         # build scripts (BoringSSL via CMake). This is what cargo-ndk exports.
         run: |
-          NDK="$ANDROID_HOME/ndk/29.0.14206865"
-          TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64"
-          ls "$TC/sysroot" >/dev/null
-          echo "CARGO_TARGET_AARCH64_LINUX_ANDEROID_LINKER=$TC/bin/aarch64-linux-android30-clang" >> "$GITHUB_ENV"
-          echo "CARGO_NDK_SYSROOT_PATH=$TC/sysroot" >> "$GITHUB_ENV"
-          echo "CARGO_NDK_SYSROOT_LIBS_PATH=$TC/sysroot/usr/lib/aarch64-linux-android" >> "$GITHUB_ENV"
-          echo "CC_aarch64_linux_android=$TC/bin/aarch64-linux-android30-clang" >> "$GITHUB_ENV"
-          echo "CXX_aarch64_linux_android=$TC/bin/aarch64-linux-android30-clang++" >> "$GITHUB_ENV"
-          echo "AR_aarch64_linux_android=$TC/bin/llvm-ar" >> "$GITHUB_ENV"
+          NDK=$ANDROID_HOME/ndk/29.0.14206865
+          TC=$NDK/toolchains/llvm/prebuilt/linux-x86_64
+          ls $TC/sysroot >/dev/null
+          echo CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$TC/bin/aarch64-linux-android30-clang >> $GITHUB_ENV
+          echo CARGO_NDK_SYSROOT_PATH=$TC/sysroot >> $GITHUB_ENV
+          echo CARGO_NDK_SYSROOT_LIBS_PATH=$TC/sysroot/usr/lib/aarch64-linux-android >> $GITHUB_ENV
+          echo CC_aarch64_linux_android=$TC/bin/aarch64-linux-android30-clang >> $GITHUB_ENV
+          echo CXX_aarch64_linux_android=$TC/bin/aarch64-linux-android30-clang++ >> $GITHUB_ENV
+          echo AR_aarch64_linux_android=$TC/bin/llvm-ar >> $GITHUB_ENV
       - name: Install pnpm
         uses: pnpm/action-setup@v4
         with:
           version: 9
       - name: Build module ZIP
-        # On failure: dump the non-Compiling tail to the job log (browsable,
-        # annotations-capped), and re-emit only the last 10 error-relevant lines as ::error::
-        # annotations (GitHub capped annotations at 10 per step, so the tail -40
+        # On failure: dump the non-Compiling tail to the job log (browsable),
+        # and re-emit ONLY the last 10 error-relevant lines as ::error::
+        # annotations. GitHub caps annotations at 10 per step, so the tail -40
         # version silently dropped the real error behind pnpm noise.
         run: |
           set +e
           python3 scripts/build.py build > build.log 2>&1
           code=$?
           if [ $code -ne 0 ]; then
-            echo "----- build.log tail (non-Compiling, last 40) -----"
+            echo '----- build.log tail (non-Compiling, last 40) -----'
             grep -v Compiling build.log | tail -40
-            echo "----- last error lines (10) -----"
-            grep -nE "error|Error|failed|FAILED|fatal|panicked|Traceback|undefined|No such file" build.log | tail -10 | while IFS= read -r l; do
-              echo "::error title=build exit $code::$l"
+            echo '----- last error lines (10) -----'
+            grep -nE 'error|Error|failed|FAILED|fatal|panicked|Traceback|undefined|No such file' build.log | tail -10 | while IFS= read -r l; do
+              echo ::error title=build exit $code::$l
             done
           fi
           exit $code
       - name: Upload build log
-          if: failure()
+        if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: altdb-build-log
           path: build.log
           if-no-files-found: warn
-	P    - name: Upload module ZIP
+      - name: Upload module ZIP
         uses: actions/upload-artifact@v4
         with:
           name: altdb-module
