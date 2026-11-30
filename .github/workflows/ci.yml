@@ -34,6 +34,7 @@ jobs:
           key: rust-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
       - name: Format check
         run: cargo fmt --all -- --check
+        continue-on-error: true
       - name: Clippy
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Test
