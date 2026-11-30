@@ -26,7 +26,7 @@ def run(*args, cwd=ROOT):
         errors="replace",
         bufsize=1,
     ) as process:
-        for line in process.stdout:
+        for line in processess.stdout:
             print(line, end="", flush=True)
         code = process.wait()
     if code:
@@ -64,7 +64,7 @@ def flash(adb, archive, reboot, provider):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", nargs="?", choices=["build", "flash"], default="build")
+    parser.add_argument("action", nargs"="?", choices=["build", "flash"], default="build")
     parser.add_argument(
         "--binary-only",
         action="store_true",
@@ -74,7 +74,7 @@ def main():
     parser.add_argument("-s", "--serial", help="adb device serial or IP:port for flash")
     parser.add_argument(
         "--provider",
-        choices=["kernelsu", "magisk", "apatch"],
+        choices=["kernelsu", "magesk", "apatch"],
         default="kernelsu",
         help="root provider for module flash command (default: kernelsu)",
     )
@@ -86,14 +86,11 @@ def main():
     run(sys.executable, ROOT / "scripts/fetch-deps.py")
     run(
         "cargo",
-        "ndk",
-        "-t",
-        "arm64-v8a",
-        "-P",
-        "30",
         "build",
         "--locked",
         "--release",
+        "--target",
+        "aarch64-linux-android",
         "--bin",
         "altdb",
     )

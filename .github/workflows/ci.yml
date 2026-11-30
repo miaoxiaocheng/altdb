@@ -116,43 +116,28 @@ jobs:
           fi
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
           ls "$ANDROID_HOME/ndk/29.0.14206865" >/dev/null
-      - name: Install cargo-ndk (direct download)
-        # cargo install cargo-ndk compiles cargo-ndk + its deps and dies with
-        # exit 101 (OOM) on the runner. cargo-binstall has no prebuilt for
-        # cargo-ndk, so download the musl release binary directly. Resolve the
-        # asset by parsing the release JSON (no fragile grep on the name).
+      - name: Install native build tools
+        # build.rs configures BoringSSL with cmake using the Ninja generator.
         run: |
-          set +e
-          mkdir -p ~/.cargo/bin
-          meta=$(curl -fsSL https://api.github.com/repos/bbqsrc/cargo-ndk/releases/latest)
-          code=$?
-          if [ $code -ne 0 ] || [ -z "$meta" ]; then
-            echo "::error title=cargo-ndk release fetch failed::curl api.github.com/repos/bbqsrc/cargo-ndk/releases/latest exit $code"
-            exit 1
-          fi
-          asset_url=$(python3 -c "import json,sys;m=json.loads(sys.stdin.read());u=[a['browser_download_url'] for a in m.get('assets',[]) if 'x86_64-unknown-linux-musl' in a['name'] and a['name'].endswith('.tgz')];print(u[0] if u else '')" <<<"$meta")
-          if [ -z "$asset_url" ]; then
-            echo "::error title=cargo-ndk asset not found::no x86_64-unknown-linux-musl .tgz asset in latest release"
-            echo "$meta" | python3 -c "import json,sys;[print(a['name']) for a in json.loads(sys.stdin.read()).get('assets',[])]" | tail -30
-            exit 1
-          fi
-          echo "asset_url=$asset_url"
-          curl -fSL "$asset_url" -o /tmp/cargo-ndk.tgz 2>/tmp/dl.err
-          code=$?
-          if [ $code -ne 0 ]; then
-            tail -20 /tmp/dl.err | while IFS= read -r l; do
-              [ -n "$l" ] && echo "::error title=cargo-ndk download exit $code::$l"
-            done
-            exit $code
-          fi
-          tar -xzf /tmp/cargo-ndk.tgz -C ~/.cargo/bin
-          chmod +x ~/.cargo/bin/cargo-ndk
-          ~/.cargo/bin/cargo-ndk --version
-          code=$?
-          if [ $code -ne 0 ]; then
-            echo "::error title=cargo-ndk not runnable::cargo-ndk --version exit $code"
-            exit $code
-          fi
+          set -e
+          cmake --version | head -1
+          ninja --version || { sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build; ninja --version; }
+      - name: Wire Android NDK linker env
+        # build.rs reads the cargo-ndk-style env vars. Export them directly from
+        # the NDK installed above, so plain `cargo build` links for Android
+        # without needing the cargo-ndk binary (v4.1.2 ships no x86_64 Linux build).
+        # build.rs derives the NDK root as sysroot.ancestors().nth(5):
+        #   .../ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/sysroot
+        #   ^ndk ^1   ^2   ^3        ^4       ^5          -> ancestors().nth(5) = ndk root
+        run: |
+          set -e
+          NDK="$ANDROID_HOME/ndk/29.0.14206865"
+          ls "$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot" >/dev/null
+          echo "CARGO_NDK_SYSROOT_PATH=$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot" >> "$GITHUB_ENV"
+          echo "CARGO_NDK_SYSROOT_LIBS_PATH=$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android" >> "$GITHUB_ENV"
+          echo "CC_aarch64_linux_android=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android30-clang" >> "$GITHUB_ENV"
+          echo "CXX_aarch64_linux_android=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android30-clang++" >> "$GITHUB_ENV"
+          echo "AR_aarch64_linux_android=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar" >> "$GITHUB_ENV"
       - name: Install pnpm
         uses: pnpm/action-setup@v4
         with:
