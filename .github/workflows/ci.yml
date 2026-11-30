@@ -91,15 +91,26 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-      - name: Install Android NDK
-        # Verified NDK per docs/BUILD.md. sdkmanager ships with the SDK the
-        # action above installs and is on PATH once ANDROID_HOME is exported.
+      - name: Set up Android SDK + NDK
+        # Install the SDK command-line tools directly (the third-party
+        # android-actions/setup-android action has stopped being maintained and
+        # failed on this runner). Then use its sdkmanager to install the NDK
+        # version verified in docs/BUILD.md and export the env vars cargo-ndk
+        # and CMake expect.
+        env:
+          CMDLINE_TOOLS_VERSION: "11076708"
         run: |
-          sdkmanager --install "ndk;29.0.14206865"
-          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
+          set -euxo pipefail
+          SDK_ROOT="${ANDROID_HOME:-$HOME/android-sdk}"
+          mkdir -p "$SDK_ROOT/cmdline-tools"
+          curl -fsSL -o /tmp/tools.zip \
+            "https://dl.google.com/android/repository/commandlinetools-linux-${CMDLINE_TOOLS_VERSION}_latest.zip"
+          unzip -q /tmp/tools.zip -d "$SDK_ROOT/cmdline-tools"
+          mv "$SDK_ROOT/cmdline-tools/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/29.0.14206865" >> "$GITHUB_ENV"
+          yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null
+          "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865"
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --version 4.1.2 --locked
       - name: Install pnpm
@@ -107,7 +118,18 @@ jobs:
         with:
           version: 9
       - name: Build module ZIP
-        run: python3 scripts/build.py build
+        # Re-emit the tail of the build output via ::error:: so a failure is
+        # readable through the annotations API (the log endpoint truncates).
+        run: |
+          set +e
+          python3 scripts/build.py build > build.log 2>&1
+          code=$?
+          if [ $code -ne 0 ]; then
+            tail -40 build.log | while IFS= read -r l; do
+              [ -n "$l" ] && echo "::error title=build.py exit $code::$l"
+            done
+          fi
+          exit $code
       - name: Upload module ZIP
         uses: actions/upload-artifact@v4
         with:
