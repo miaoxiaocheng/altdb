@@ -54,8 +54,14 @@ jobs:
     name: Android ARM64 module
     runs-on: ubuntu-latest
     if: github.event_name == 'workflow_dispatch'
+    permissions:
+      # needed to publish the module ZIP as a Release (public download link)
+      contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          # package.py asserts a non-shallow clone (version_code = git rev-list --count)
+          fetch-depth: 0
       - name: Install Rust toolchain
         run: rustup show active-toolchain
       - name: Set up JDK
@@ -84,7 +90,7 @@ jobs:
           NDK="$ANDROID_HOME/ndk/29.0.14206865"
           TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64"
           ls "$TC/sysroot" >/dev/null
-          echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$TC/bin/aarch64-linux-android30-clang" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_AARCH64_LINUX_ANDEROID_LINKER=$TC/bin/aarch64-linux-android30-clang" >> "$GITHUB_ENV"
           echo "CARGO_NDK_SYSROOT_PATH=$TC/sysroot" >> "$GITHUB_ENV"
           echo "CARGO_NDK_SYSROOT_LIBS_PATH=$TC/sysroot/usr/lib/aarch64-linux-android" >> "$GITHUB_ENV"
           echo "CC_aarch64_linux_android=$TC/bin/aarch64-linux-android30-clang" >> "$GITHUB_ENV"
@@ -95,9 +101,9 @@ jobs:
         with:
           version: 9
       - name: Build module ZIP
-        # On failure: dump the non-Compiling tail to the job log (browsable),
-        # and re-emit ONLY the last 10 error-relevant lines as ::error::
-        # annotations. GitHub caps annotations at 10 per step, so the tail -40
+        # On failure: dump the non-Compiling tail to the job log (browsable,
+        # annotations-capped), and re-emit only the last 10 error-relevant lines as ::error::
+        # annotations (GitHub capped annotations at 10 per step, so the tail -40
         # version silently dropped the real error behind pnpm noise.
         run: |
           set +e
@@ -113,13 +119,13 @@ jobs:
           fi
           exit $code
       - name: Upload build log
-        if: failure()
+          if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: altdb-build-log
           path: build.log
           if-no-files-found: warn
-      - name: Upload module ZIP
+	P    - name: Upload module ZIP
         uses: actions/upload-artifact@v4
         with:
           name: altdb-module
@@ -127,3 +133,12 @@ jobs:
             dist/*.zip
             dist/*.zip.sha256
           if-no-files-found: error
+      - name: Release module ZIP
+        # Public download channel: artifacts require login, releases do not.
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ci-build
+          name: CI build (Android ARM64 module)
+          files: |
+            dist/*.zip
+            dist/*.zip.sha256
